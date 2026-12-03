@@ -6,83 +6,65 @@ Transform your Instagram strategy with AI-powered content generation, smart sche
 
 ## ✨ Features
 
-### Phase 1 & 2: Foundation (✅ Complete)
-- ✅ **SQLite Database** - Persistent storage with 9 tables
-- ✅ **Smart Content Selection** - Weighted algorithm favoring fresh, unused content
-- ✅ **Theme Matching** - 3 configurable themes (motivation, philosophy, hustle)
+- ✅ **SQLite Database** - Persistent storage with 11 tables and a repository data access layer
+- ✅ **Smart Content Selection** - Weighted selection favoring fresh, less-used content with configurable themes
 - ✅ **Configuration System** - YAML-based with environment variable support
-- ✅ **Repository Pattern** - Clean data access layer
-- ✅ **Data Migration** - Import legacy ledger.jsonl and uploaded.jsonl
-
-### Phase 3: Coming Soon
-- 🔄 **Video Generation** - Refactored video composition with FFmpeg
-- 🔄 **AI Captions** - OpenAI/Anthropic caption generation
-- 🔄 **S3 Storage** - Cloud hosting with presigned URLs
-
-### Phase 4: Coming Soon
-- 🔜 **Telegram Bot** - `/generate`, `/approve`, `/analytics` commands
-- 🔜 **Background Automation** - Auto-generate and schedule posts
-- 🔜 **Content Calendar** - Weekly schedule with themes
-- 🔜 **Approval Workflow** - Generate → Preview → Approve → Post
-
-### Phase 5: Coming Soon
-- 🔜 **Performance Analytics** - Engagement tracking and analysis
-- 🔜 **Self-Learning** - Optimize based on what works
-- 🔜 **Time Optimization** - Post at best times for your audience
+- ✅ **Video Generation** - FFmpeg video composition and audio processing
+- ✅ **AI Content & Captions** - Gemini by default, with OpenAI and Anthropic caption alternatives
+- ✅ **S3 Upload** - Cloud hosting with presigned URLs for Instagram publishing
+- ✅ **Telegram Control** - Generate, preview, approve, reject and schedule reels
+- ✅ **Background Automation** - Orchestrator with generation, publishing and metrics jobs
+- ✅ **Content Calendar** - Scheduled posts and configurable posting times
+- ✅ **Performance Analytics** - Engagement reports, posting-time analysis and recommended selection weights
 
 ---
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Python 3.8+
-- FFmpeg (for video generation)
-- Instagram Business Account with access token
-- OpenAI API key (for captions)
-- Telegram Bot token
+
+- **Python 3.9 or newer is required; Python 3.12 is the recommended target.**
+- **FFmpeg is required** for video generation: `brew install ffmpeg` (macOS) or `sudo apt-get install ffmpeg` (Debian/Ubuntu).
+- Instagram Business account with access token
+- An LLM API key (Gemini by default; OpenAI or Anthropic optional)
+- Telegram bot token and your numeric admin user ID
+- AWS credentials and an S3 bucket for uploads
 
 ### Installation
 
+With the prerequisites installed, cd into the repository root and run:
+
 ```bash
-# Clone/setup
-cd shitPostBot1
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Initialize database
-python3 -c "from src.database import init_db; init_db()"
-
-# (Optional) Migrate existing data
-python3 migrate_legacy_data.py
-
-# Configure
-cp .env.example .env  # Edit with your credentials
-# Edit config/config.yaml as needed
+./install.sh
 ```
 
-### First Run
+The installer creates a Python virtual environment, installs `requirements.txt`, and copies `.env.example` to `.env` (auto-created during setup). Edit the generated environment file with your credentials and adjust `config/config.yaml`, including the LLM provider and Telegram admin ID.
+
+See [START_HERE.md](START_HERE.md) for the step-by-step setup guide.
+
+### Run
 
 ```bash
-# Test database connection
-python3 << 'EOF'
-from src.database import get_session
-from src.database.repositories import VideoRepository
+./start_bot.sh
+```
 
-session = get_session()
-video_repo = VideoRepository(session)
-print(f"Videos in database: {len(video_repo.get_all())}")
-print("✅ System ready!")
-EOF
+The launcher activates the installer's environment and runs the bot. With that environment activated, you can also run the entry point directly:
+
+```bash
+python3 main.py                          # Run the bot
+python3 main.py --generate 5             # Generate 5 reels and exit
+python3 main.py --analytics              # Report for the last 7 days
+python3 main.py --analytics --analytics-days 30
+python3 main.py --version
 ```
 
 ---
 
 ## 📚 Documentation
 
-- **[SETUP_GUIDE.md](SETUP_GUIDE.md)** - Detailed installation & configuration
-- **[PHASE1_COMPLETE.md](PHASE1_COMPLETE.md)** - Technical deep dive
-- **[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)** - Feature checklist & roadmap
+- **[START_HERE.md](START_HERE.md)** - Installation and startup guide
+- **[config/config.yaml](config/config.yaml)** - Application configuration
+- **[.env.example](.env.example)** - Environment variable template
 
 ---
 
@@ -90,82 +72,44 @@ EOF
 
 ### Core Components
 
-#### Database Layer
-```
-models.py          → SQLAlchemy ORM (9 tables)
-repositories.py    → Data access layer with 9 repositories
-__init__.py        → Database initialization & session management
-```
-
-#### Content Processing
-```
-content_selector.py → Intelligent asset selection with weighted algorithm
-(Phase 3)
-video_generator.py  → FFmpeg video composition
-llm_provider.py     → OpenAI/Anthropic caption generation
-```
-
-#### External Integrations
-```
-instagram.py       → Instagram Graph API wrapper
-storage.py         → S3 upload and presigned URLs
-content_sources.py → Pexels, Pixabay, Freesound APIs
-```
-
-#### Orchestration
-```
-orchestrator.py    → Main coordinator (Phase 4)
-telegram_bot.py    → Telegram command handler (Phase 4)
-```
-
-#### Analytics
-```
-performance_analyzer.py → Engagement analysis (Phase 5)
-metrics_collector.py    → Instagram metrics polling (Phase 5)
-```
+| Module | Responsibility |
+|--------|----------------|
+| `src/database/models.py` | SQLAlchemy ORM: 11 tables |
+| `src/database/repositories.py` | Data access: 10 repositories |
+| `src/database/__init__.py` | Database initialization and sessions |
+| `src/processors/content_selector.py` | Weighted asset selection and theme matching |
+| `src/processors/video_generator.py` | FFmpeg video composition |
+| `src/processors/audio_processor.py` | Audio processing |
+| `src/processors/quality_checker.py` | Content quality checks |
+| `src/services/llm_provider.py` | Gemini, OpenAI and Anthropic captions |
+| `src/services/gemini_content_generator.py` | Gemini content ideas and quotes |
+| `src/services/instagram.py` | Instagram publishing, metrics and S3 upload via `s3_upload_and_presign` |
+| `src/services/content_downloader.py` | Content downloads |
+| `src/services/pexels_downloader.py` | Pexels video downloads |
+| `src/controllers/orchestrator.py` | Generation, scheduling, publishing and metrics jobs |
+| `src/controllers/telegram_bot.py` | Telegram commands and approval workflow |
+| `src/analytics/performance_analyzer.py` | Engagement analysis and `calculate_recommended_weights` |
+| `src/utils/config_loader.py` | Configuration loading |
+| `src/utils/datetime_helpers.py` | Date and time helpers |
+| `src/utils/logger.py` | Logging setup |
 
 ---
 
 ## 📊 Database Schema
 
-### Main Tables
+The 11 tables defined in `src/database/models.py` are:
 
-**Video** - Stock footage clips
-- filename, source, duration, resolution
-- tags, theme, usage_count, quality_score
-- created_at, last_used_at
-
-**Music** - Audio tracks
-- filename, source, duration, bpm
-- bass_score, energy_level, tags, usage_count
-- created_at, last_used_at
-
-**Quote** - Motivational quotes
-- text, author, category, length
-- usage_count, created_at, last_used_at
-
-**GeneratedReel** - Generated videos awaiting approval
-- video_id, music_id, quote_id (foreign keys)
-- output_path, caption, duration
-- status (pending/approved/rejected/published)
-- quality_score, render_time, file_size
-- created_at, approved_at
-
-**ScheduledPost** - Posts scheduled for publishing
-- reel_id, scheduled_time, status
-- retry_count, error_message, published_at
-
-**PublishedPost** - Successfully published posts
-- reel_id, instagram_media_id, caption
-- published_at
-
-**PostMetrics** - Engagement tracking
-- post_id, likes, comments, shares, reach, saves
-- engagement_rate, collected_at
-
-**ContentCalendar** - Weekly schedule
-- date, time_slot, theme, status
-- reel_id, scheduled_post_id
+- **Video** - Stock footage clips
+- **Music** - Audio tracks
+- **Quote** - Quotes
+- **GeneratedReel** - Generated videos and approval status
+- **ScheduledPost** - Posts scheduled for publishing
+- **PublishedPost** - Published posts
+- **PostMetrics** - Engagement metrics
+- **ContentCalendar** - Calendar slots
+- **ScheduleConfig** - Default posting schedule
+- **Job** - Background job tracking
+- **AgentLog** - Agent activity records
 
 ---
 
@@ -176,17 +120,17 @@ metrics_collector.py    → Instagram metrics polling (Phase 5)
 The system uses **weighted random selection** to balance novelty and variety:
 
 ```
-weight = (1 / (1 + usage_count)) × recency_factor
+weight = max(0.1, (1 / (1 + usage_count)) × recency_factor)
 
 where:
   1 + usage_count        → Penalizes frequently used assets
-  recency_factor = 1.0   → Never used or last used > 7 days
-  recency_factor = 0.2   → Last used within 7 days
+  recency_factor = 1.0   → Never used or last used ≥ 7 days
+  recency_factor = 0.2   → Last used < 7 days ago
 ```
 
 ### Themes
 
-Three pre-configured themes ensure content coherence:
+The configuration includes these legacy themes alongside newer themes such as sigma_mindset and monk_mode:
 
 | Theme | Videos | Music | Quotes |
 |-------|--------|-------|--------|
@@ -223,11 +167,12 @@ instagram:
 
 telegram:
   bot_token: ${TELEGRAM_BOT_TOKEN}
-  admin_users: [123456789]
+  admin_users: ["${TELEGRAM_ADMIN_ID}"]
 
 llm:
-  provider: "openai"
-  model: "gpt-4o-mini"
+  provider: "gemini"
+  api_key: ${GEMINI_API_KEY}
+  model: "gemini-2.5-flash"
 
 scheduling:
   post_times:
@@ -244,54 +189,38 @@ scheduling:
 
 ## 🎯 Workflow
 
-### Current (Phase 1-2)
-1. ✅ Database and selection system ready
-2. ✅ Configuration system functional
-3. ✅ Can select smart content combinations
-
-### Coming Soon (Phase 3-5)
-1. 🔄 Generate videos from selected content
-2. 🔄 Generate captions with AI
-3. 🔜 Send preview to Telegram for approval
-4. 🔜 User approves via bot
-5. 🔜 Post automatically at scheduled time
-6. 🔜 Collect engagement metrics
-7. 🔜 Optimize selection based on performance
+1. Select content using themes and usage weights.
+2. Generate a video with FFmpeg and an AI caption.
+3. Preview and approve the reel through Telegram.
+4. Schedule the approved reel for publishing.
+5. Upload to S3 and publish to Instagram at the scheduled time.
+6. Collect metrics and review analytics and recommended weights.
 
 ---
 
 ## 🛠️ Development
 
 ### Project Structure
-```
-shitPostBot1/
+```text
+./
 ├── src/
-│   ├── agents/          # Multi-agent system (Phase 4)
-│   ├── controllers/     # Orchestration (Phase 4)
-│   ├── services/        # External APIs (Phase 3)
+│   ├── agents/          # Placeholder package
+│   ├── controllers/     # Orchestration and Telegram
+│   ├── services/        # External APIs
 │   ├── processors/      # Content processing
-│   ├── database/        # ORM & data access
-│   ├── analytics/       # Performance analysis (Phase 5)
+│   ├── database/        # ORM and data access
+│   ├── analytics/       # Performance analysis
 │   └── utils/           # Shared utilities
 ├── config/config.yaml   # Configuration
-├── data/                # Assets and outputs
-├── database/bot.db      # SQLite database (auto-created)
-├── logs/                # Application logs
+├── data/                # Assets and outputs (auto-created at runtime)
+├── database/bot.db      # SQLite database (auto-created at runtime)
+├── logs/                # Application logs (auto-created at runtime)
 └── requirements.txt     # Dependencies
 ```
 
 ### Running Tests
 
-```bash
-# Install test dependencies
-pip install pytest pytest-asyncio pytest-cov
-
-# Run tests
-pytest tests/ -v --cov=src
-
-# Or specific test
-pytest tests/unit/test_content_selector.py -v
-```
+No test suite is checked in yet.
 
 ### Code Quality
 
@@ -319,7 +248,7 @@ isort src/
 
 ## 🔒 Security
 
-✅ Credentials stored in .env (not in config.yaml)
+✅ Credentials stored in .env (not in config/config.yaml)
 ✅ Database transactions for ACID compliance
 ✅ SQL injection protection (SQLAlchemy ORM)
 ✅ Rate limiting for API calls
@@ -351,50 +280,10 @@ python3 -c "from src.utils.config_loader import get_config; print(get_config())"
 
 ## 📞 Support
 
-See documentation files for detailed help:
-- Setup issues → SETUP_GUIDE.md
-- Architecture questions → PHASE1_COMPLETE.md
-- Status & roadmap → IMPLEMENTATION_STATUS.md
+See [START_HERE.md](START_HERE.md) for setup help and the [Troubleshooting](#-troubleshooting) section above.
 
 ---
 
 ## 📝 License
 
 MIT License - Feel free to use for personal/commercial projects
-
----
-
-## 🚀 Roadmap
-
-### Phase 3: Services (Next)
-- [ ] Refactor uploadToInstagram.py → services/instagram.py
-- [ ] Refactor generateVideo.py → processors/video_generator.py
-- [ ] Create services/llm_provider.py
-- [ ] Test with real Instagram account
-
-### Phase 4: Telegram & Automation
-- [ ] Implement Telegram bot with commands
-- [ ] Create orchestrator for background jobs
-- [ ] Setup APScheduler for automation
-- [ ] Implement approval workflow
-
-### Phase 5: Analytics
-- [ ] Collect Instagram metrics
-- [ ] Build performance analyzer
-- [ ] Create insights engine
-- [ ] Optimize selection weights
-
----
-
-**Status: Phase 1 & 2 Complete - Ready for Phase 3 🚀**
-
-Currently have:
-- ✅ Database with 9 tables
-- ✅ Repository pattern data access
-- ✅ Smart weighted selection algorithm
-- ✅ Theme matching system
-- ✅ Configuration management
-- ✅ Logging setup
-- ✅ Data migration from legacy
-
-Next: Refactor existing scripts into services and integrate LLM for captions
