@@ -1,23 +1,43 @@
 """Configuration loader - reads config.yaml and environment variables"""
 
+import logging
 import os
+import re
 import yaml
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional, Set
 
 CONFIG_PATH = Path(__file__).parent.parent.parent / "config" / "config.yaml"
+_ENV_PATTERN = re.compile(r'\$\{([^:}]+)(?::([^}]*))?\}')
+logger = logging.getLogger(__name__)
 
 
-def substitute_env_vars(value: Any) -> Any:
-    """Recursively substitute ${VAR} or ${VAR:default} with environment variables"""
+def substitute_env_vars(value: Any, *, _missing: Optional[Set[str]] = None) -> Any:
+    """Substitute ${VAR} or ${VAR:default} recursively.
+
+    Unset variables without defaults make the whole string None. List entries
+    that become None are dropped; existing null entries are preserved.
+    """
+    if _missing is None:
+        _missing = set()
     if isinstance(value, str):
-        # Replace ${VAR} or ${VAR:default} with os.getenv("VAR", "default")
-        import re
-        pattern = r'\$\{([^:}]+)(?::([^}]*))?\}'
-        matches = re.findall(pattern, value)
-        for var_name, default_value in matches:
-            env_value = os.getenv(var_name, default_value if default_value else f"${{{var_name}}}")
-            value = value.replace(f"${{{var_name}{':{}'.format(default_value) if default_value else ''}}}", str(env_value))
+        unresolved = False
+
+        def replace(match: re.Match) -> str:
+            nonlocal unresolved
+            name, default = match.groups()
+            env_value = os.getenv(name)
+            if env_value is not None:
+                return env_value
+            if default is not None:
+                return default
+            _missing.add(name)
+            unresolved = True
+            return ""
+
+        value = _ENV_PATTERN.sub(replace, value)
+        if unresolved:
+            return None
 
         # Try to convert to int if it looks like a number
         try:
@@ -25,9 +45,15 @@ def substitute_env_vars(value: Any) -> Any:
         except ValueError:
             return value
     elif isinstance(value, dict):
-        return {k: substitute_env_vars(v) for k, v in value.items()}
+        return {k: substitute_env_vars(v, _missing=_missing) for k, v in value.items()}
     elif isinstance(value, list):
-        return [substitute_env_vars(v) for v in value]
+        result = []
+        for item in value:
+            resolved = substitute_env_vars(item, _missing=_missing)
+            if isinstance(item, str) and resolved is None:
+                continue
+            result.append(resolved)
+        return result
     else:
         return value
 
@@ -41,7 +67,13 @@ def load_config(config_path: Path = CONFIG_PATH) -> Dict:
         config = yaml.safe_load(f)
 
     # Substitute environment variables
-    config = substitute_env_vars(config)
+    missing = set()
+    config = substitute_env_vars(config, _missing=missing)
+    if missing:
+        logger.warning(
+            "Config references unset environment variable(s) with no default: %s",
+            ", ".join(sorted(missing)),
+        )
 
     return config
 
