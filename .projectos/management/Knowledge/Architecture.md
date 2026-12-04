@@ -6,7 +6,56 @@ project: shitpost-bot
 
 # Architecture
 
-Full post-E2 system architecture documentation remains tracked in `BOT-012`. This document records verified architectural constraints from accepted decisions.
+This document maps the current code (checked in `BOT-012` on 2026-12-04) and records verified architectural constraints from accepted decisions. Labels: **Verified** (path:line) means the statement was read in code; **Inferred** means it was not confirmed in code.
+
+## System map (verified against code, BOT-012)
+
+### Entry point
+
+- `main.py` is the CLI entry point. It loads `.env` with python-dotenv at import time. **Verified** (`main.py:20-21`)
+- argparse modes. **Verified** (`main.py:103-129`, dispatch `main.py:148-167`):
+  - no flags (the default): `run_bot()` creates the DB, `TelegramBot` and `BotOrchestrator`, then awaits `orchestrator.start()` (`main.py:44-62`)
+  - `--generate COUNT` generates N reels and exits
+  - `--analytics [--analytics-days N]` prints a `PerformanceAnalyzer` report (default 7 days; `main.py:82-89`)
+  - `--version` prints the version and exits (`main.py:133-136`)
+- Config loads through `get_config_instance()`. Any exception exits with code 1. **Verified** (`main.py:139-145`). If DB setup fails, the process also exits 1. **Verified** (`main.py:32-41`)
+- `start_bot.sh`, `install.sh`, `quick_setup.py`, `setup_credentials.py` and `validate_deployment.py` are root-level launch, setup and check scripts. **Inferred** from their names only; not read.
+
+### Components (`src/`)
+
+| Area | File / class | Role | Label |
+|---|---|---|---|
+| Controller | `src/controllers/orchestrator.py` `BotOrchestrator` | Wires the services in `start()`: ContentSelector, `VideoGenerator.from_config()`, QualityChecker, `InstagramService.from_config()`, `LLMProvider.from_config()`, GeminiContentGenerator, ContentDownloader. Runs APScheduler `AsyncIOScheduler` jobs and starts Telegram polling. | **Verified** (`orchestrator.py:16-20`, `:56-59`, `:75-84`, `:96-103`) |
+| Controller | `orchestrator.py` publish flow | Reads `aws.s3_bucket_name` / `aws.region`, uploads to S3 and presigns via `InstagramService.s3_upload_and_presign`, then publishes through the Graph API | **Verified** (`orchestrator.py:808-835`) |
+| Controller | `src/controllers/telegram_bot.py` `TelegramBot` | python-telegram-bot `Application`. Reads `telegram.bot_token` and `telegram.admin_users`. Admin list `[0]` allows all users. | **Verified** (`telegram_bot.py:16-17`, `:44-57`, `:808`) |
+| Service | `src/services/instagram.py` `InstagramService` | Graph API container/publish calls, S3 upload and presign (boto3), ffprobe duration | **Verified** (`instagram.py:43`, `:56-63`, `:69-110`) |
+| Service | `src/services/llm_provider.py` | `CaptionGenerator` implementations: OpenAI, Gemini, Anthropic, Template. `LLMProvider.from_config` picks one by `llm.provider` and uses a Template fallback. | **Verified** (`llm_provider.py:27`, `:41`, `:120`, `:196`, `:268`, `:374-508`) |
+| Service | `src/services/gemini_content_generator.py` `GeminiContentGenerator` | Gemini (`google.genai`) content suggestions | **Verified** (`gemini_content_generator.py:51`, `:93-103`) |
+| Service | `src/services/pexels_downloader.py`, `src/services/content_downloader.py` | Pexels video and Pixabay downloads | **Verified** (`pexels_downloader.py:68`, `content_downloader.py:34-37`, `:120`) |
+| Processor | `src/processors/video_generator.py` `VideoGenerator` | Builds reels with `ffmpeg`/`ffprobe` via `subprocess`; `generate()` hardcodes `/usr/bin/ffmpeg`, other calls use bare names | **Verified** (`video_generator.py:14`, `:323-338`, `:491-507`) |
+| Processor | `src/processors/quality_checker.py` `QualityChecker` | Probes output with `ffprobe` | **Verified** (`quality_checker.py:63-68`) |
+| Processor | `src/processors/audio_processor.py` `AudioProcessor` | Music analysis with librosa/numpy (optional imports). Exported from the package, but no use outside it was found. | **Verified** (`audio_processor.py:15-20`, `src/processors/__init__.py:5`) |
+| Processor | `src/processors/content_selector.py` `ContentSelector` | Picks video, music and quote combinations from the DB repositories | **Verified** (`content_selector.py:10`, `:30`) |
+| Analytics | `src/analytics/performance_analyzer.py` `PerformanceAnalyzer` | Engagement analysis, used by `main.py --analytics` | **Verified** (`performance_analyzer.py:27`, `main.py:89`) |
+| Utils | `src/utils/config_loader.py` | Loads `config/config.yaml` and substitutes `${VAR}` / `${VAR:default}`. An unset variable with no default makes the value `None` (and drops it from lists), and the loader logs a warning listing the missing names. It does not raise. | **Verified** (`config_loader.py:10-11`, `:15-40`, `:61-78`) |
+| Utils | `src/utils/logger.py`, `src/utils/datetime_helpers.py` | Logging and date helpers | **Verified** (files exist) |
+| Agents | `src/agents/__init__.py` | Empty package | **Verified** |
+
+### Database
+
+- SQLAlchemy with SQLite at `sqlite:///./database/bot.db`. The URL is hardcoded in code, and the relative path resolves against the process working directory. **Verified** (`src/database/__init__.py:8`)
+- `init_db()` turns on WAL mode and creates tables with `Base.metadata.create_all`. **Verified** (`src/database/__init__.py:11-23`)
+- Models are in `src/database/models.py` (Video, Music, Quote, GeneratedReel, ScheduledPost, PublishedPost, PostMetrics, ContentCalendar, ScheduleConfig, Job, AgentLog). Repositories are in `src/database/repositories.py`. **Verified**
+- `config/config.yaml:155-156` declares `database.url` with the same value, but nothing in `src/` or `main.py` reads it. **Verified** by grep
+- Alembic is declared as a dependency (`requirements.txt:8`), but there is no `alembic.ini` and no migrations directory. The schema comes only from `create_all`. **Verified**
+
+### Tests
+
+- The only test module is `tests/test_config_loader.py`. **Verified**
+
+### Note on legacy stock-media code
+
+The current code still contains Pexels and Pixabay sourcing (`src/services/pexels_downloader.py`, `src/services/content_downloader.py`), which the orchestrator instantiates (`orchestrator.py:84`). DEC-033 (below) excludes stock media from the new pipeline. This note describes the present code only; it does not set a direction.
 
 ## Verified facts: renderer direction and superseded branches
 
