@@ -13,7 +13,7 @@ instagram:
 
 telegram:
   bot_token: ${TELEGRAM_BOT_TOKEN}
-  admin_users: ["${TELEGRAM_ADMIN_ID}"]  # Your admin ID from TELEGRAM_ADMIN_ID env var (will be parsed as integer)
+  admin_users: ["${TELEGRAM_ADMIN_ID}"]  # Positive numeric user ID; unset, 0 or non-numeric disables Telegram control
   enabled: true
 
 llm:
