@@ -26,3 +26,16 @@ project: shitpost-bot
 ```
 
 Verification status: the BOT-016 developer run (2026-12-04) could not execute these commands in its sandbox, so a fresh 3.12 install and test pass have **not yet been verified**. Record the observed Python patch version and pytest result here once they have been run.
+
+## Canonical pytest command (BOT-001)
+
+- Run `python -m pytest -q` from the repository root with the Python >= 3.12
+  environment activated (see the runtime baseline above).
+- **Verified configuration:** `pytest.ini` sets `testpaths = tests` and
+  `asyncio_mode = strict`.
+- Install dependencies with `pip install -r requirements.txt`; test dependencies
+  are pytest, pytest-asyncio and pytest-cov (`requirements.txt:35-37`).
+- **Verified fixtures:** tests need no network or credentials: external services
+  use fakes/mocks (`tests/conftest.py:8-10`), the autouse fixture blocks
+  requests.get/post/request (`tests/conftest.py:119-130`), and SQLite uses
+  temporary files (`tests/conftest.py:30-38`).
