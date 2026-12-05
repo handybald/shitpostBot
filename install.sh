@@ -56,22 +56,37 @@ print_step() {
 # Start installation
 print_header "ShitPostBot Installation"
 
-# Check if Python 3 is installed
-print_step "Checking Python 3..."
-if ! command -v python3 &> /dev/null; then
-    print_error "Python 3 not found!"
+print_python_install_hints() {
     echo ""
-    echo "Please install Python 3:"
-    echo "  macOS: brew install python3"
-    echo "  Ubuntu/Debian: sudo apt-get install python3 python3-pip python3-venv"
-    echo "  Fedora: sudo dnf install python3 python3-pip"
-    exit 1
-fi
-print_success "Python found: $(python3 --version)"
+    echo "Please install Python 3.12 or newer:"
+    echo "  macOS: brew install python@3.12"
+    echo "  Ubuntu/Debian: sudo apt-get install python3.12 python3.12-venv"
+    echo "  Fedora: sudo dnf install python3.12"
+    echo ""
+}
 
-# Check Python version (3.8+)
-PYTHON_VERSION=$(python3 -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')
+# Select a Python 3 interpreter (prefer python3.12, then python3.13, then python3)
+print_step "Checking Python 3..."
+PYTHON_BIN=""
+for candidate in python3.12 python3.13 python3; do
+    if command -v "$candidate" &> /dev/null; then
+        PYTHON_BIN=$(command -v "$candidate")
+        break
+    fi
+done
+if [ -z "$PYTHON_BIN" ]; then
+    print_python_install_hints
+    print_error "Python 3 not found!"
+fi
+print_success "Python found: $("$PYTHON_BIN" --version) ($PYTHON_BIN)"
+
+# Check Python version (3.12+)
+PYTHON_VERSION=$("$PYTHON_BIN" -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')
 print_info "Python version: $PYTHON_VERSION"
+if ! "$PYTHON_BIN" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)'; then
+    print_python_install_hints
+    print_error "Python 3.12+ required (found $PYTHON_VERSION at $PYTHON_BIN)"
+fi
 
 # Check if FFmpeg is installed (optional but recommended)
 print_step "Checking FFmpeg..."
@@ -87,8 +102,12 @@ print_header "Setting Up Python Environment"
 print_step "Creating virtual environment..."
 if [ -d "venv" ]; then
     print_warning "Virtual environment already exists, skipping creation"
+    if [ -x "venv/bin/python" ] && ! venv/bin/python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)'; then
+        print_warning "Existing venv uses $(venv/bin/python --version 2>&1); Python 3.12+ is required."
+        print_warning "Remove it (rm -rf venv) and rerun ./install.sh to recreate it with $PYTHON_BIN"
+    fi
 else
-    python3 -m venv venv
+    "$PYTHON_BIN" -m venv venv
     print_success "Virtual environment created"
 fi
 
