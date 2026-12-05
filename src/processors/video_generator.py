@@ -20,6 +20,8 @@ from typing import Optional, Dict, Any
 
 from src.utils.logger import get_logger
 from src.utils.config_loader import get_config_instance
+from src.utils.executables import resolve_executable
+from src.utils.paths import output_root
 
 logger = get_logger(__name__)
 
@@ -66,7 +68,7 @@ class VideoGenerator:
             target_lufs: Target loudness in LUFS
         """
         self.output_dir = output_dir or Path("output")
-        self.output_dir.mkdir(exist_ok=True)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
 
         # Video effects
         self.font_name = font_name
@@ -94,7 +96,7 @@ class VideoGenerator:
         audio_config = config.get("audio", {})
 
         return cls(
-            output_dir=Path(video_config.get("output_dir", "output")),
+            output_dir=output_root(config),
             font_name=video_config.get("font_name", "Impact"),
             dizzy_rot_amp=float(video_config.get("dizzy_rot_amp", 0.008)),
             dizzy_drift_amp=int(video_config.get("dizzy_drift_amp", 8)),
@@ -320,7 +322,7 @@ class VideoGenerator:
                 audio_filter_chain = f"[1:a]{audio_filter}[a]"
                 
                 cmd = [
-                    "/usr/bin/ffmpeg", "-y",
+                    resolve_executable("ffmpeg"), "-y",
                     "-i", video_path.as_posix(),
                     "-i", music_path.as_posix(),
                     "-filter_complex",
@@ -353,7 +355,7 @@ class VideoGenerator:
         # Extract duration
         try:
             cmd_probe = [
-                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                resolve_executable("ffprobe"), "-v", "error", "-show_entries", "format=duration",
                 "-of", "default=noprint_wrappers=1:nokey=1",
                 output_path.as_posix()
             ]
@@ -488,7 +490,7 @@ class VideoGenerator:
             )
 
             cmd = [
-                "ffmpeg", "-y",
+                resolve_executable("ffmpeg"), "-y",
                 "-i", video_path.as_posix(),
                 "-i", music_path.as_posix(),
                 "-filter_complex", f"[0:v]{video_filter_str}[v_out];[1:a]{audio_filter}[a_out]",
@@ -519,7 +521,7 @@ class VideoGenerator:
         # Extract duration
         try:
             cmd_probe = [
-                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                resolve_executable("ffprobe"), "-v", "error", "-show_entries", "format=duration",
                 "-of", "default=noprint_wrappers=1:nokey=1",
                 output_path.as_posix()
             ]

@@ -12,6 +12,7 @@ import random
 import time
 
 from src.utils.logger import get_logger
+from src.utils.paths import asset_root
 
 logger = get_logger(__name__)
 
@@ -27,8 +28,9 @@ class PexelsDownloader:
             api_key: Pexels API key (get free at https://www.pexels.com/api/)
         """
         self.api_key = api_key or os.getenv("PEXELS_API_KEY")
-        self.video_dir = Path("data/raw/videos")
-        self.music_dir = Path("data/raw/music")
+        root = asset_root()
+        self.video_dir = root / "videos"
+        self.music_dir = root / "music"
 
         self.video_dir.mkdir(parents=True, exist_ok=True)
         self.music_dir.mkdir(parents=True, exist_ok=True)

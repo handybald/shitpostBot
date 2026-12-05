@@ -22,6 +22,7 @@ from apscheduler.triggers.cron import CronTrigger
 from src.utils.logger import get_logger
 from src.utils.config_loader import get_config_instance
 from src.utils import datetime_helpers
+from src.utils.paths import asset_root
 from src.database import get_session
 from src.database.models import PublishedPost, ScheduledPost
 from src.database.repositories import (
@@ -439,10 +440,10 @@ class BotOrchestrator:
 
                 # Generate video
                 logger.debug(f"[{i+1}/{count}] Generating video...")
-                from pathlib import Path
+                assets = asset_root(self.config)
                 result = self.video_generator.generate(
-                    video_path=Path("data/raw/videos") / video_obj.filename,
-                    music_path=Path("data/raw/music") / music_obj.filename,
+                    video_path=assets / "videos" / video_obj.filename,
+                    music_path=assets / "music" / music_obj.filename,
                     quote=final_quote,
                     caption=caption
                 )
@@ -651,10 +652,10 @@ class BotOrchestrator:
 
                 # Generate two-part video
                 logger.debug(f"[{i+1}/{count}] Generating two-part video...")
-                from pathlib import Path
+                assets = asset_root(self.config)
                 result = self.video_generator.generate_two_part(
-                    video_path=Path("data/raw/videos") / video_obj.filename,
-                    music_path=Path("data/raw/music") / music_obj.filename,
+                    video_path=assets / "videos" / video_obj.filename,
+                    music_path=assets / "music" / music_obj.filename,
                     hook=hook,
                     payoff=payoff,
                     caption=caption
