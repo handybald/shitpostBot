@@ -1,0 +1,246 @@
+{
+  "$defs": {
+    "Scene": {
+      "additionalProperties": false,
+      "description": "Single ordered scene within a deterministic vertical reel ContentPlan.",
+      "properties": {
+        "asset_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asset Path"
+        },
+        "asset_source": {
+          "enum": [
+            "mflux",
+            "local",
+            "ai_video"
+          ],
+          "title": "Asset Source",
+          "type": "string"
+        },
+        "color_grade": {
+          "default": "neutral",
+          "enum": [
+            "neutral",
+            "high_contrast",
+            "cinematic_dark",
+            "warm_film",
+            "cold_noir",
+            "monochrome",
+            "vibrant"
+          ],
+          "title": "Color Grade",
+          "type": "string"
+        },
+        "duration_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "Duration Sec",
+          "type": "number"
+        },
+        "end_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "End Sec",
+          "type": "number"
+        },
+        "motion_preset": {
+          "enum": [
+            "push_in",
+            "pull_out",
+            "pan_left",
+            "pan_right",
+            "parallax",
+            "static"
+          ],
+          "title": "Motion Preset",
+          "type": "string"
+        },
+        "negative_prompt": {
+          "default": "",
+          "title": "Negative Prompt",
+          "type": "string"
+        },
+        "on_screen_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On Screen Text"
+        },
+        "scene_id": {
+          "minLength": 1,
+          "title": "Scene Id",
+          "type": "string"
+        },
+        "start_sec": {
+          "minimum": 0.0,
+          "title": "Start Sec",
+          "type": "number"
+        },
+        "transition": {
+          "enum": [
+            "cut",
+            "fade",
+            "flash"
+          ],
+          "title": "Transition",
+          "type": "string"
+        },
+        "visual_prompt": {
+          "minLength": 1,
+          "title": "Visual Prompt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scene_id",
+        "start_sec",
+        "end_sec",
+        "duration_sec",
+        "visual_prompt",
+        "asset_source",
+        "motion_preset",
+        "transition"
+      ],
+      "title": "Scene",
+      "type": "object"
+    }
+  },
+  "$id": "https://shitpost-bot.local/schemas/content_plan.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Shared typed contract between Python planning/asset generation and Remotion.",
+  "properties": {
+    "accessibility_description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Accessibility Description"
+    },
+    "caption": {
+      "minLength": 1,
+      "title": "Caption",
+      "type": "string"
+    },
+    "duration_sec": {
+      "maximum": 15.0,
+      "minimum": 10.0,
+      "title": "Duration Sec",
+      "type": "number"
+    },
+    "fps": {
+      "const": 30,
+      "default": 30,
+      "title": "Fps",
+      "type": "integer"
+    },
+    "height": {
+      "const": 1920,
+      "default": 1920,
+      "title": "Height",
+      "type": "integer"
+    },
+    "hook": {
+      "minLength": 1,
+      "title": "Hook",
+      "type": "string"
+    },
+    "language": {
+      "enum": [
+        "tr",
+        "en"
+      ],
+      "title": "Language",
+      "type": "string"
+    },
+    "music_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Music Path"
+    },
+    "plan_id": {
+      "minLength": 1,
+      "title": "Plan Id",
+      "type": "string"
+    },
+    "scenes": {
+      "items": {
+        "$ref": "#/$defs/Scene"
+      },
+      "maxItems": 4,
+      "minItems": 2,
+      "title": "Scenes",
+      "type": "array"
+    },
+    "seed": {
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "voiceover_audio_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Voiceover Audio Path"
+    },
+    "voiceover_text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Voiceover Text"
+    },
+    "width": {
+      "const": 1080,
+      "default": 1080,
+      "title": "Width",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "plan_id",
+    "language",
+    "duration_sec",
+    "seed",
+    "scenes",
+    "hook",
+    "caption"
+  ],
+  "title": "ContentPlan",
+  "type": "object"
+}
