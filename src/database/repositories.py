@@ -154,6 +154,23 @@ class GeneratedReelRepository:
             self.session.commit()
         return reel
 
+    def approve_if_pending(self, reel_id: int) -> bool:
+        """Atomically move a reel from 'pending' to 'approved'.
+
+        Returns True only if this call made the change; False if the reel does
+        not exist or is no longer pending (already approved, rejected, published).
+        """
+        updated = (
+            self.session.query(GeneratedReel)
+            .filter(GeneratedReel.id == reel_id, GeneratedReel.status == "pending")
+            .update(
+                {"status": "approved", "approved_at": datetime.utcnow()},
+                synchronize_session=False,
+            )
+        )
+        self.session.commit()
+        return updated == 1
+
     def count_by_status(self, status: str = None):
         query = self.session.query(GeneratedReel)
         if status:
