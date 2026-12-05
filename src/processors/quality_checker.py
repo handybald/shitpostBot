@@ -24,8 +24,8 @@ class QualityChecker:
 
     def __init__(
         self,
-        min_duration: float = 15.0,
-        max_duration: float = 180.0,
+        min_duration: float = 10.0,
+        max_duration: float = 15.0,
         min_file_size: int = 1_000_000,  # 1MB
         max_file_size: int = 500_000_000,  # 500MB
         expected_width: int = 1080,
@@ -35,8 +35,8 @@ class QualityChecker:
         Initialize quality checker.
 
         Args:
-            min_duration: Minimum video duration in seconds
-            max_duration: Maximum video duration in seconds
+            min_duration: Minimum video duration in seconds (default reel window: 10-15 s)
+            max_duration: Maximum video duration in seconds (default reel window: 10-15 s)
             min_file_size: Minimum file size in bytes
             max_file_size: Maximum file size in bytes
             expected_width: Expected video width
