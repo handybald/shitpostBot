@@ -64,6 +64,19 @@ class TelegramBot:
             return False
         return True
 
+    async def _check_admin_callback(self, update: Update) -> bool:
+        """Verify the user who pressed an inline button is an admin. Answers the callback if not."""
+        query = update.callback_query
+        user = update.effective_user
+        if user is None or not self._is_admin(user.id):
+            logger.warning(f"Unauthorized callback {getattr(query, 'data', None)!r} from user {getattr(user, 'id', None)}")
+            try:
+                await query.answer("❌ Unauthorized. Admin access required.", show_alert=True)
+            except Exception as e:  # e.g. expired query
+                logger.warning(f"Could not answer unauthorized callback: {e}")
+            return False
+        return True
+
     # ==================== Commands ====================
 
     async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -652,6 +665,8 @@ Data updates as you get engagement on Instagram
 
     async def button_approve(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle approve button callback."""
+        if not await self._check_admin_callback(update):
+            return
         query = update.callback_query
         reel_id = int(query.data.split("_")[1])
 
@@ -659,6 +674,8 @@ Data updates as you get engagement on Instagram
 
     async def button_reject(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle reject button callback - delete from pending or approved."""
+        if not await self._check_admin_callback(update):
+            return
         query = update.callback_query
         reel_id = int(query.data.split("_")[1])
 
@@ -710,6 +727,8 @@ Data updates as you get engagement on Instagram
 
     async def button_preview(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle preview button callback."""
+        if not await self._check_admin_callback(update):
+            return
         from telegram.error import BadRequest
 
         query = update.callback_query
