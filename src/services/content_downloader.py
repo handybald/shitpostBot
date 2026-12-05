@@ -14,6 +14,8 @@ import random
 import time
 
 from src.utils.logger import get_logger
+from src.utils.executables import resolve_executable
+from src.utils.paths import asset_root
 
 logger = get_logger(__name__)
 
@@ -23,8 +25,9 @@ class ContentDownloader:
 
     def __init__(self):
         """Initialize content downloader."""
-        self.video_dir = Path("data/raw/videos")
-        self.music_dir = Path("data/raw/music")
+        root = asset_root()
+        self.video_dir = root / "videos"
+        self.music_dir = root / "music"
 
         # Create directories
         self.video_dir.mkdir(parents=True, exist_ok=True)
@@ -206,7 +209,7 @@ class ContentDownloader:
 
                         # Re-encode with strong deinterlacing to fix Vimeo artifacts
                         cmd = [
-                            "ffmpeg", "-y",
+                            resolve_executable("ffmpeg"), "-y",
                             "-i", output_path.as_posix(),
                             "-vf", "yadif=mode=send_frame:parity=auto",
                             "-c:v", "libx264",

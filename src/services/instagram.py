@@ -27,6 +27,7 @@ import subprocess
 
 from src.utils.logger import get_logger
 from src.utils.config_loader import get_config_instance
+from src.utils.executables import resolve_executable
 
 logger = get_logger(__name__)
 
@@ -143,8 +144,8 @@ class InstagramService:
         """Extract video duration using ffprobe."""
         try:
             cmd = [
-                "ffprobe", "-v", "error", "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1:nokey=1",
+                resolve_executable("ffprobe"), "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
                 video_path.as_posix()
             ]
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)

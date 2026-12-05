@@ -27,6 +27,19 @@ aws:
   s3_bucket_name: ${S3_BUCKET_NAME}
   region: ${AWS_REGION:us-east-1}
 
+# External executables (DEC-037 / BOT-018). Empty = look up on PATH.
+tools:
+  ffmpeg_bin: ${FFMPEG_BIN:}
+  ffprobe_bin: ${FFPROBE_BIN:}
+  node_bin: ${NODE_BIN:}
+  npx_bin: ${NPX_BIN:}
+  mflux_bin: ${MFLUX_BIN:}
+
+# Shared/synced asset root and render output root (DEC-037).
+paths:
+  asset_root: ${ASSET_ROOT:data/raw}
+  output_root: ${OUTPUT_ROOT:data/output}
+
 video:
   output_dir: "data/output"
   font_name: "Impact"

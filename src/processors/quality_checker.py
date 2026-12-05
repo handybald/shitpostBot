@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Optional, Dict, Any
 
 from src.utils.logger import get_logger
+from src.utils.executables import resolve_executable
 
 logger = get_logger(__name__)
 
@@ -60,7 +61,7 @@ class QualityChecker:
         """
         try:
             cmd = [
-                "ffprobe", "-v", "error",
+                resolve_executable("ffprobe"), "-v", "error",
                 "-show_format", "-show_streams",
                 "-print_format", "json",
                 video_path.as_posix()

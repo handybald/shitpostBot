@@ -4,6 +4,9 @@ mocked - no real network request is ever made (see conftest.py's autouse
 `no_real_network` fixture, which would fail the test if one slipped through).
 """
 
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from src.services.instagram import (
@@ -123,3 +126,29 @@ class TestPublishReelDistinguishesFailureStages:
 
         with pytest.raises(InstagramAuthError):
             svc.create_container(video_url="https://example.com/video.mp4", caption="hello")
+
+
+class TestGetVideoDuration:
+    def test_uses_resolved_ffprobe_and_single_nokey_flag(self, monkeypatch):
+        svc = InstagramService(user_id="123", access_token="tok")
+        captured = {}
+
+        def fake_resolve(name):
+            captured["resolved_name"] = name
+            return "/opt/homebrew/bin/ffprobe"
+
+        def fake_run(cmd, capture_output=False, text=False, timeout=None):
+            captured["cmd"] = cmd
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="12.5\n", stderr="")
+
+        monkeypatch.setattr("src.services.instagram.resolve_executable", fake_resolve)
+        monkeypatch.setattr("src.services.instagram.subprocess.run", fake_run)
+
+        duration = svc.get_video_duration(Path("data/output/sample.mp4"))
+
+        assert duration == 12.5
+        assert captured["resolved_name"] == "ffprobe"
+        assert captured["cmd"][0] == "/opt/homebrew/bin/ffprobe"
+        of_idx = captured["cmd"].index("-of")
+        assert captured["cmd"][of_idx + 1] == "default=noprint_wrappers=1:nokey=1"
+        assert ":nokey=1:nokey=1" not in " ".join(captured["cmd"])
