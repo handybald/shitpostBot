@@ -30,6 +30,29 @@ from src.database.models import ScheduledPost
 logger = get_logger(__name__)
 
 
+def _normalize_admin_ids(raw) -> list[int]:
+    """Keep unique positive numeric admin ids in their original order."""
+    if isinstance(raw, (int, str)):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        return []
+
+    admin_ids = []
+    for value in raw:
+        if isinstance(value, str):
+            value = value.strip()
+            if not value.isdigit():
+                continue
+            try:
+                value = int(value)
+            except ValueError:
+                continue
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            if value not in admin_ids:
+                admin_ids.append(value)
+    return admin_ids
+
+
 class TelegramBot:
       
     def __init__(self, orchestrator=None):
@@ -42,7 +65,13 @@ class TelegramBot:
         self.config = get_config_instance()
         self.orchestrator = orchestrator
         self.bot_token = self.config.get("telegram.bot_token")
-        self.admin_users = self.config.get("telegram.admin_users", [])
+        self.admin_users = _normalize_admin_ids(self.config.get("telegram.admin_users", []))
+
+        if not self.admin_users:
+            logger.warning(
+                "No valid Telegram admin id configured (TELEGRAM_ADMIN_ID must be a "
+                "positive numeric user id); Telegram control is disabled for all users"
+            )
 
         if not self.bot_token:
             logger.warning("TELEGRAM_BOT_TOKEN not configured")
@@ -50,11 +79,8 @@ class TelegramBot:
         logger.info(f"Telegram bot initialized (admins: {len(self.admin_users)})")
 
     def _is_admin(self, user_id: int) -> bool:
-        """Check if user is authorized admin."""
-        # If admin_users is [0], allow all users (admin not yet configured)
-        if self.admin_users == [0]:
-            return True
-        return user_id in self.admin_users
+        """Check the admin allowlist; authorization fails closed."""
+        return isinstance(user_id, int) and not isinstance(user_id, bool) and user_id in self.admin_users
 
     async def _check_admin(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
         """Verify user is admin, send message if not."""
