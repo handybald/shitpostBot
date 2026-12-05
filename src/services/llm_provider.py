@@ -463,7 +463,7 @@ class LLMProvider:
                     )
                     logger.info("Using Gemini as primary generator")
                 except ImportError:
-                    logger.warning("Gemini not available (install: pip install google-generativeai)")
+                    logger.warning("Gemini not available (install: pip install google-genai)")
                 except Exception as e:
                     logger.warning(f"Gemini initialization failed: {e}")
 
