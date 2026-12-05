@@ -477,8 +477,62 @@ Status: {reel.status}
             logger.error(f"Approve error: {e}")
             await update.message.reply_text(f"❌ Error: {str(e)}")
 
+    def _reject_reel(self, session, reel_id: int) -> tuple[str, str]:
+        """Reject a reel and cancel its scheduled post when safe to do so.
+
+        Returns a ``(status, message)`` pair where ``status`` is one of:
+        - ``"not_found"``: reel does not exist
+        - ``"refused"``: post is currently publishing or already published
+        - ``"rejected"``: scheduled post cancelled (if pending/retry_wait) and reel rejected
+        """
+        reel_repo = GeneratedReelRepository(session)
+        reel = reel_repo.get_by_id(reel_id)
+        if not reel:
+            return "not_found", f"Reel #{reel_id} not found"
+
+        sched_repo = ScheduledPostRepository(session)
+        scheduled = sched_repo.get_by_reel_id(reel_id)
+
+        if scheduled:
+            if scheduled.status in ("pending", "retry_wait"):
+                if sched_repo.cancel(scheduled.id):
+                    logger.info(
+                        f"Scheduled post #{scheduled.id} for reel #{reel_id} cancelled during reject"
+                    )
+                else:
+                    session.refresh(scheduled)
+                    if scheduled.status == "publishing":
+                        return (
+                            "refused",
+                            f"Cannot reject reel #{reel_id}: scheduled post is currently publishing.",
+                        )
+                    if scheduled.status == "published":
+                        return (
+                            "refused",
+                            f"Cannot reject reel #{reel_id}: post has already been published.",
+                        )
+            elif scheduled.status == "publishing":
+                return (
+                    "refused",
+                    f"Cannot reject reel #{reel_id}: scheduled post is currently publishing.",
+                )
+            elif scheduled.status == "published":
+                return (
+                    "refused",
+                    f"Cannot reject reel #{reel_id}: post has already been published.",
+                )
+            # Terminal "failed" or "cancelled" rows are kept untouched for the audit trail.
+        elif reel.status == "published":
+            return (
+                "refused",
+                f"Cannot reject reel #{reel_id}: post has already been published.",
+            )
+
+        reel_repo.update_status(reel_id, "rejected")
+        return "rejected", ""
+
     async def reject(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle /reject command - delete a reel (pending or approved)."""
+        """Handle /reject command - reject a reel and cancel any pending schedule."""
         if not await self._check_admin(update, context):
             return
 
@@ -490,26 +544,15 @@ Status: {reel.status}
 
             session = get_session()
             try:
-                reel_repo = GeneratedReelRepository(session)
-                reel = reel_repo.get_by_id(reel_id)
+                status, message = self._reject_reel(session, reel_id)
 
-                if not reel:
+                if status == "not_found":
                     await update.message.reply_text(f"❌ Reel #{reel_id} not found")
                     return
 
-                # If approved, also delete from schedule
-                if reel.status == "approved":
-                    sched_repo = ScheduledPostRepository(session)
-                    scheduled = sched_repo.session.query(ScheduledPost).filter(
-                        ScheduledPost.reel_id == reel_id
-                    ).first()
-                    if scheduled:
-                        sched_repo.session.delete(scheduled)
-                        sched_repo.session.commit()
-                        logger.info(f"Reel #{reel_id} removed from schedule")
-
-                # Delete the reel
-                reel_repo.update_status(reel_id, "rejected")
+                if status == "refused":
+                    await update.message.reply_text(f"❌ {message}")
+                    return
 
                 await update.message.reply_text(
                     f"❌ Reel #{reel_id} rejected and deleted",
@@ -699,7 +742,7 @@ Data updates as you get engagement on Instagram
         await self.approve_reel(query, reel_id, context)
 
     async def button_reject(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle reject button callback - delete from pending or approved."""
+        """Handle reject button callback - reject a reel and cancel any pending schedule."""
         if not await self._check_admin_callback(update):
             return
         query = update.callback_query
@@ -707,26 +750,15 @@ Data updates as you get engagement on Instagram
 
         session = get_session()
         try:
-            reel_repo = GeneratedReelRepository(session)
-            reel = reel_repo.get_by_id(reel_id)
+            status, message = self._reject_reel(session, reel_id)
 
-            if not reel:
+            if status == "not_found":
                 await query.answer("❌ Reel not found", show_alert=True)
                 return
 
-            # If approved, also delete from schedule
-            if reel.status == "approved":
-                sched_repo = ScheduledPostRepository(session)
-                scheduled = sched_repo.session.query(ScheduledPost).filter(
-                    ScheduledPost.reel_id == reel_id
-                ).first()
-                if scheduled:
-                    sched_repo.session.delete(scheduled)
-                    sched_repo.session.commit()
-                    logger.info(f"Reel #{reel_id} removed from schedule during reject")
-
-            # Delete the reel
-            reel_repo.update_status(reel_id, "rejected")
+            if status == "refused":
+                await query.answer(f"❌ {message}", show_alert=True)
+                return
 
             await query.answer("❌ Reel rejected and deleted", show_alert=True)
 

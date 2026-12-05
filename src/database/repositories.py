@@ -231,6 +231,24 @@ class ScheduledPostRepository:
         self.session.commit()
         return result.rowcount == 1
 
+    def cancel(self, post_id: int) -> bool:
+        """Atomically cancel a scheduled post if it is `pending` or `retry_wait`.
+
+        Performs a conditional UPDATE (`WHERE id = :id AND status IN ('pending', 'retry_wait')`)
+        so that a reject racing with `claim()`/`force_claim_now()` cannot cancel an
+        in-flight or already-published post. Preserves the row and historical fields.
+        """
+        result = self.session.execute(
+            update(ScheduledPost)
+            .where(
+                ScheduledPost.id == post_id,
+                ScheduledPost.status.in_(["pending", "retry_wait"]),
+            )
+            .values(status="cancelled", next_attempt_at=None)
+        )
+        self.session.commit()
+        return result.rowcount == 1
+
     def mark_published(self, post_id: int):
         """Transition a claimed row to the terminal `published` state."""
         now = datetime_helpers.utc_for_db(datetime_helpers.now_utc())
