@@ -985,7 +985,31 @@ Ready for approval?
         session = get_session()
         try:
             reel_repo = GeneratedReelRepository(session)
-            reel_repo.update_status(reel_id, "approved")
+            reel = reel_repo.get_by_id(reel_id)
+            if not reel:
+                await query.answer("❌ Reel not found", show_alert=True)
+                return
+
+            status = reel.status
+            if not reel_repo.approve_if_pending(reel_id):
+                try:
+                    session.refresh(reel)
+                    status = reel.status
+                except Exception:
+                    try:
+                        refreshed = reel_repo.get_by_id(reel_id)
+                        if refreshed is not None:
+                            status = refreshed.status
+                    except Exception:
+                        pass
+                await query.answer(
+                    f"⚠️ Reel #{reel_id} is already {status}; only pending reels can be approved",
+                    show_alert=True,
+                )
+                logger.warning(
+                    f"Skipping approval of reel #{reel_id}: status is '{status}' (expected 'pending')"
+                )
+                return
 
             success = False
             message = "Orchestrator unavailable"
