@@ -1,57 +1,105 @@
-"""
-Gemini-powered content generator for high-quality post creation.
+"""Gemini-powered bilingual ContentPlan generator.
 
-Generates:
-- Redpill/motivational prompts
-- Phonk music recommendations
-- Background video suggestions
-- Engaging captions
-
-Uses Google's Gemini API (free tier available).
+Generates validated ``ContentPlan`` JSON (2-4 ordered scenes, 10-15 s total
+duration, vertical 1080x1920 at 30 fps) with scene visual/negative prompts,
+motion presets, transitions, color grades, and bilingual (``tr`` / ``en``)
+copy. Uses bounded retries and raises ``ContentPlanGenerationError`` on
+exhaustion with no silent fallback content.
 """
 
-import os
+from __future__ import annotations
+
 import json
+import math
+import os
 import random
-from typing import Dict, List, Optional, Any
-from dataclasses import dataclass
+import re
+import uuid
+from pathlib import Path
+from typing import Any, Optional, get_args
 
+from src.content_plan.models import (
+    AssetSource,
+    ColorGrade,
+    ContentPlan,
+    FRAME_RATE,
+    Language,
+    MAX_DURATION_SEC,
+    MAX_SCENES,
+    MIN_DURATION_SEC,
+    MIN_SCENES,
+    MotionPreset,
+    Transition,
+    VIDEO_HEIGHT,
+    VIDEO_WIDTH,
+)
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+ALLOWED_LANGUAGES: tuple[str, ...] = get_args(Language)
+ALLOWED_ASSET_SOURCES: tuple[str, ...] = get_args(AssetSource)
+ALLOWED_MOTION_PRESETS: tuple[str, ...] = get_args(MotionPreset)
+ALLOWED_TRANSITIONS: tuple[str, ...] = get_args(Transition)
+ALLOWED_COLOR_GRADES: tuple[str, ...] = get_args(ColorGrade)
 
-@dataclass
-class ContentSuggestion:
-    """AI-generated content suggestion."""
-    prompt: str
-    caption: str
-    theme: str
-    music_vibe: str
-    video_style: str
-    hashtags: List[str]
-    music_search_terms: List[str]  # Search terms for finding phonk music
-    video_search_terms: List[str]  # Search terms for finding background videos
-    video_description: str = ""  # Detailed visual description for custom video generation
+_CODE_FENCE_RE = re.compile(
+    r"```(?:json)?\s*(.*?)\s*```",
+    flags=re.DOTALL | re.IGNORECASE,
+)
 
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "prompt": self.prompt,
-            "caption": self.caption,
-            "theme": self.theme,
-            "music_vibe": self.music_vibe,
-            "video_style": self.video_style,
-            "hashtags": self.hashtags,
-            "music_search_terms": self.music_search_terms,
-            "video_search_terms": self.video_search_terms,
-            "video_description": self.video_description
-        }
+__all__ = [
+    "ContentPlanGenerationError",
+    "GeminiContentGenerator",
+    "create_gemini_generator",
+]
+
+
+class ContentPlanGenerationError(Exception):
+    """Raised when GeminiContentGenerator cannot produce a valid ContentPlan."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        attempts: int = 0,
+        errors: Optional[list[str]] = None,
+        last_error: Optional[Exception] = None,
+    ) -> None:
+        super().__init__(message)
+        self.attempts = attempts
+        self.errors = list(errors) if errors else []
+        self.last_error = last_error
+
+
+def _validate_positive_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be an integer >= 1 (got {value!r})")
+    return value
+
+
+def _extract_json_text(raw_text: str) -> str:
+    """Strip optional surrounding Markdown code fences from a JSON response."""
+    text = raw_text.strip()
+    if not text:
+        raise ValueError("Empty response text from Gemini")
+
+    match = _CODE_FENCE_RE.fullmatch(text)
+    if match is not None:
+        text = match.group(1).strip()
+
+    if not text:
+        raise ValueError("Empty JSON content inside Markdown code fence")
+    return text
 
 
 class GeminiContentGenerator:
-    """Generate high-quality content using Google Gemini AI."""
+    """Generate validated bilingual ContentPlan objects using Google Gemini."""
 
-    CONTENT_THEMES = [
+    DEFAULT_MODEL = "gemini-2.5-flash"
+    DEFAULT_MAX_RETRIES = 3
+
+    CONTENT_THEMES: tuple[str, ...] = (
         "redpill_reality",
         "sigma_mindset",
         "financial_freedom",
@@ -60,670 +108,381 @@ class GeminiContentGenerator:
         "stoic_philosophy",
         "monk_mode",
         "high_value_mindset",
-        "sigma_gaming"
-    ]
+        "sigma_gaming",
+    )
 
-    PHONK_VIBES = [
-        "aggressive_bass_heavy",
-        "dark_atmospheric",
-        "memphis_phonk",
-        "drift_phonk",
-        "cowbell_heavy",
-        "distorted_808s"
-    ]
-
-    VIDEO_STYLES = [
-        "luxury_lifestyle",
-        "urban_night_drive",
-        "gym_motivation",
-        "nature_solitude",
-        "city_lights",
-        "abstract_geometric",
-        "sports_car_footage",
-        "rain_aesthetic"
-    ]
-
-    def __init__(self, api_key: Optional[str] = None):
-        """
-        Initialize Gemini content generator.
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        *,
+        model_name: Optional[str] = None,
+        client: Any = None,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        asset_root: Optional[Path | str] = None,
+    ) -> None:
+        """Initialize the Gemini ContentPlan generator.
 
         Args:
-            api_key: Google Gemini API key (or uses GEMINI_API_KEY env var)
+            api_key: Google Gemini API key (defaults to ``GEMINI_API_KEY`` env var).
+            model_name: Gemini model identifier (defaults to ``gemini-2.5-flash``).
+            client: Optional pre-configured Gemini client (useful for testing).
+            max_retries: Maximum generation/validation attempts (>= 1, default 3).
+            asset_root: Optional root directory used when validating asset paths.
         """
+        _validate_positive_int(max_retries, "max_retries")
+        self.model_name: str = model_name or self.DEFAULT_MODEL
+        self.max_retries: int = max_retries
+        self.asset_root: Optional[Path] = (
+            Path(asset_root) if asset_root is not None else None
+        )
+
+        if client is not None:
+            self.api_key = api_key
+            self.genai_client: Any = client
+            self.client: Any = client
+            return
+
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
 
         if not self.api_key or self.api_key == "your_gemini_api_key_here":
-            logger.warning("Gemini API key not configured, using fallback generation")
+            logger.warning(
+                "Gemini API key not configured; ContentPlan generation requires "
+                "GEMINI_API_KEY or an injected client"
+            )
+            self.genai_client = None
             self.client = None
-        else:
-            try:
-                from google import genai
-                self.genai_client = genai.Client(api_key=self.api_key)
-                # Use gemini-2.5-flash (latest free tier model)
-                self.model_name = 'gemini-2.5-flash'
-                self.client = self.genai_client  # For compatibility checks
-                logger.info("Gemini content generator initialized with gemini-2.5-flash (new API)")
-            except ImportError:
-                logger.error("google-genai package not installed. Install with: pip install google-genai")
-                self.client = None
-            except Exception as e:
-                logger.error(f"Failed to initialize Gemini: {e}")
-                self.client = None
+            return
 
-    def generate_content_idea(
+        try:
+            from google import genai
+
+            self.genai_client = genai.Client(api_key=self.api_key)
+            self.client = self.genai_client
+            logger.info(
+                f"Gemini content generator initialized with {self.model_name}"
+            )
+        except ImportError:
+            logger.error(
+                "google-genai package not installed. Install with: pip install google-genai"
+            )
+            self.genai_client = None
+            self.client = None
+        except Exception as exc:
+            logger.error(f"Failed to initialize Gemini client: {exc}")
+            self.genai_client = None
+            self.client = None
+
+    def generate_content_plan(
         self,
         theme: Optional[str] = None,
-        style: str = "redpill_motivational"
-    ) -> ContentSuggestion:
+        language: Language = "en",
+        *,
+        style: str = "redpill_motivational",
+        target_duration_sec: float = 12.0,
+        scene_count: Optional[int] = None,
+        default_asset_source: AssetSource = "mflux",
+        seed: Optional[int] = None,
+        plan_id: Optional[str] = None,
+        max_retries: Optional[int] = None,
+        asset_root: Optional[Path | str] = None,
+    ) -> ContentPlan:
+        """Generate and validate a bilingual ``ContentPlan`` via Gemini.
+
+        Validates caller arguments before invoking the API, retries malformed or
+        schema-invalid LLM responses up to ``max_retries`` times with error
+        feedback, and raises ``ContentPlanGenerationError`` on exhaustion.
         """
-        Generate a complete content idea with prompt, caption, and suggestions.
-
-        Args:
-            theme: Optional specific theme to use
-            style: Content style (redpill_motivational, stoic, sigma, etc.)
-
-        Returns:
-            ContentSuggestion with all generated elements
-        """
-        if not self.client:
-            return self._fallback_content_idea(theme, style)
-
-        try:
-            prompt = self._build_generation_prompt(theme, style)
-
-            response = self.genai_client.models.generate_content(
-                model=self.model_name,
-                contents=prompt
+        if language not in ALLOWED_LANGUAGES:
+            raise ValueError(
+                f"Unsupported language {language!r}; expected one of {ALLOWED_LANGUAGES}"
             )
-            content = self._parse_gemini_response(response.text)
 
-            logger.info(f"Generated content idea: {content.theme}")
-            return content
-
-        except Exception as e:
-            logger.error(f"Gemini generation failed: {e}")
-            return self._fallback_content_idea(theme, style)
-
-    def generate_redpill_prompt(self) -> str:
-        """Generate a powerful redpill/truth bomb prompt."""
-        if not self.client:
-            return self._fallback_redpill_prompt()
-
-        try:
-            prompt = """Generate a powerful, thought-provoking "redpill" quote about reality, success, or self-improvement.
-
-Requirements:
-- 10-20 words maximum
-- Hard truth or brutal reality
-- Motivational but realistic
-- No fluff or generic platitudes
-- Should make people think differently
-- Sigma/high-value mindset
-
-Examples:
-- "Most people die at 25 but aren't buried until 75"
-- "Comfort is the enemy of progress"
-- "Your competition is working while you're sleeping"
-
-Generate ONE powerful quote, nothing else:"""
-
-            response = self.genai_client.models.generate_content(
-                model=self.model_name,
-                contents=prompt
+        if (
+            isinstance(target_duration_sec, bool)
+            or not isinstance(target_duration_sec, (int, float))
+            or not math.isfinite(target_duration_sec)
+            or not (MIN_DURATION_SEC <= float(target_duration_sec) <= MAX_DURATION_SEC)
+        ):
+            raise ValueError(
+                f"target_duration_sec must be a finite number within "
+                f"[{MIN_DURATION_SEC}, {MAX_DURATION_SEC}] (got {target_duration_sec!r})"
             )
-            quote = response.text.strip().strip('"').strip("'")
-            logger.info(f"Generated redpill prompt: {quote[:50]}...")
-            return quote
+        resolved_duration_sec = float(target_duration_sec)
 
-        except Exception as e:
-            logger.error(f"Failed to generate redpill prompt: {e}")
-            return self._fallback_redpill_prompt()
+        if scene_count is not None:
+            if (
+                isinstance(scene_count, bool)
+                or not isinstance(scene_count, int)
+                or not (MIN_SCENES <= scene_count <= MAX_SCENES)
+            ):
+                raise ValueError(
+                    f"scene_count must be an integer within "
+                    f"[{MIN_SCENES}, {MAX_SCENES}] (got {scene_count!r})"
+                )
 
-    def generate_two_part_quote(self) -> Dict[str, str]:
-        """Generate a two-part quote: hook (3 sec) + payoff (remaining time).
-
-        Perfect for reels where first 3 seconds must grab attention.
-        Returns dict with 'hook' (3 seconds) and 'payoff' (6-10 seconds).
-        """
-        if not self.client:
-            return self._fallback_two_part_quote()
-
-        try:
-            # Create DIRECT, ACCUSATORY hooks that stop the scroll immediately
-            # Format: "You're doing X" or "X is killing you" or "Nobody talks about Y"
-            hook_styles = [
-                "Start with a direct accusation like 'You're poor because...' or 'You'll die because...'",
-                "Make a bold statement: 'Men who [do specific thing]...' or 'Rich people know...'",
-                "Start with what people WON'T admit: 'Nobody wants to say it but...' or 'They'll never tell you...'",
-                "Use 'comfort is' format: 'Comfort is killing you' or 'Comfort is your greatest enemy'",
-                "Direct observation about failure: 'You fail because...' or 'Most people never...'"
-            ]
-            hook_style = random.choice(hook_styles)
-
-            prompt = f"""Generate a two-part "redpill" quote for a short video reel (10-13 seconds total).
-
-HOOK STYLE REQUIREMENT: {hook_style}
-
-CRITICAL FOR STOPPING SCROLL:
-- HOOK must be a DIRECT STATEMENT or ACCUSATION, not a question
-- 2-6 words MAXIMUM (MUST be readable in 3 seconds)
-- Examples of POWERFUL hooks:
-  * "You'll die satisfying others"
-  * "Comfort is killing you"
-  * "No one is coming to save you"
-  * "You're poor because you think like them"
-  * "Rich people never say this"
-- Examples of WEAK hooks (avoid):
-  * "Something changes when..."
-  * "Wait until you see this..."
-  * "You need to know..."
-
-ORIGINALITY: Make it FRESH - avoid recycled quotes like "success is lonely", "most people are sheep", "discipline wins"
-
-Structure:
-1. HOOK (first 3 seconds): 
-   - {hook_style}
-   - 2-6 words maximum
-   - Provocative/accusatory statement
-   - Makes viewers pause and want to know more
-
-2. PAYOFF (last 7-10 seconds):
-   - Explains WHY or shows CONSEQUENCE in fewest words possible
-   - 3-8 words MAXIMUM (ultra-short, brutal, unforgettable)
-   - One devastating truth or consequence
-   - Must hit hard and be memorable
-
-Format your response EXACTLY as JSON (no markdown, no explanations):
-{{
-    "hook": "Your hook text here (2-6 words)",
-    "payoff": "Your payoff text here (3-8 words ONLY)"
-}}"""
-
-            response = self.genai_client.models.generate_content(
-                model=self.model_name,
-                contents=prompt
+        if default_asset_source not in ALLOWED_ASSET_SOURCES:
+            raise ValueError(
+                f"Unsupported default_asset_source {default_asset_source!r}; "
+                f"expected one of {ALLOWED_ASSET_SOURCES}"
             )
-            
-            import json
-            response_text = response.text.strip()
-            # Extract JSON if wrapped in markdown code blocks
-            if "```json" in response_text:
-                response_text = response_text.split("```json")[1].split("```")[0].strip()
-            elif "```" in response_text:
-                response_text = response_text.split("```")[1].split("```")[0].strip()
-            
-            data = json.loads(response_text)
-            logger.info(f"Generated two-part quote - Hook: {data['hook'][:40]}...")
-            return data
 
-        except Exception as e:
-            logger.error(f"Failed to generate two-part quote: {e}")
-            return self._fallback_two_part_quote()
+        if seed is not None:
+            if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+                raise ValueError(
+                    f"seed must be a non-negative integer (got {seed!r})"
+                )
 
-    def suggest_phonk_music_vibe(self, theme: str) -> Dict[str, Any]:
-        """
-        Suggest phonk music characteristics for the theme.
+        if plan_id is not None:
+            if not isinstance(plan_id, str) or not plan_id.strip():
+                raise ValueError("plan_id must be a non-blank string")
 
-        Args:
-            theme: Content theme
+        effective_retries = (
+            self.max_retries
+            if max_retries is None
+            else _validate_positive_int(max_retries, "max_retries")
+        )
 
-        Returns:
-            Dict with music vibe suggestions
-        """
-        vibe_map = {
-            "redpill_reality": {
-                "style": "aggressive_bass_heavy",
-                "bpm_range": "140-160",
-                "characteristics": ["heavy 808s", "distorted bass", "dark atmosphere"],
-                "example_keywords": ["drift phonk", "brazilian phonk", "aggressive"]
-            },
-            "sigma_mindset": {
-                "style": "dark_atmospheric",
-                "bpm_range": "130-150",
-                "characteristics": ["cowbell", "memphis samples", "hypnotic"],
-                "example_keywords": ["sigma phonk", "memphis", "underground"]
-            },
-            "stoic_philosophy": {
-                "style": "ambient_phonk",
-                "bpm_range": "100-120",
-                "characteristics": ["reverb heavy", "atmospheric", "slow trap"],
-                "example_keywords": ["chill phonk", "ambient", "meditation"]
-            },
-            "monk_mode": {
-                "style": "minimal_phonk",
-                "bpm_range": "90-110",
-                "characteristics": ["sparse", "deep bass", "focused"],
-                "example_keywords": ["minimal phonk", "lo-fi phonk", "focus"]
-            }
+        if self.genai_client is None:
+            raise ContentPlanGenerationError(
+                "Gemini client is not configured (set GEMINI_API_KEY or pass client)",
+                attempts=0,
+            )
+
+        resolved_theme = (
+            theme.strip()
+            if isinstance(theme, str) and theme.strip()
+            else random.choice(self.CONTENT_THEMES)
+        )
+        resolved_plan_id = (
+            plan_id.strip()
+            if plan_id is not None
+            else f"plan-{uuid.uuid4().hex[:12]}"
+        )
+        resolved_seed = (
+            seed if seed is not None else random.randint(0, 2**31 - 1)
+        )
+        resolved_asset_root = (
+            Path(asset_root) if asset_root is not None else self.asset_root
+        )
+
+        errors: list[str] = []
+        last_exc: Optional[Exception] = None
+        previous_error: Optional[str] = None
+
+        for attempt in range(1, effective_retries + 1):
+            prompt = self._build_content_plan_prompt(
+                theme=resolved_theme,
+                language=language,
+                style=style,
+                target_duration_sec=resolved_duration_sec,
+                scene_count=scene_count,
+                default_asset_source=default_asset_source,
+                seed=resolved_seed,
+                plan_id=resolved_plan_id,
+                previous_error=previous_error,
+            )
+
+            try:
+                response = self.genai_client.models.generate_content(
+                    model=self.model_name,
+                    contents=prompt,
+                    config={"response_mime_type": "application/json"},
+                )
+
+                raw_text = getattr(response, "text", None)
+                if not isinstance(raw_text, str) or not raw_text.strip():
+                    raise ValueError("Gemini returned an empty or non-string response")
+
+                json_text = _extract_json_text(raw_text)
+                payload = json.loads(json_text)
+                if not isinstance(payload, dict):
+                    raise ValueError(
+                        f"Expected a top-level JSON object for ContentPlan, got {type(payload).__name__}"
+                    )
+
+                if resolved_asset_root is not None:
+                    plan = ContentPlan.validate_with_asset_root(
+                        payload, resolved_asset_root
+                    )
+                else:
+                    plan = ContentPlan.model_validate(payload)
+
+                if plan.language != language:
+                    raise ValueError(
+                        f"Expected language {language!r}, got {plan.language!r}"
+                    )
+
+                if scene_count is not None and len(plan.scenes) != scene_count:
+                    raise ValueError(
+                        f"Expected {scene_count} scenes, got {len(plan.scenes)}"
+                    )
+
+                logger.info(
+                    f"Generated ContentPlan {plan.plan_id} "
+                    f"(language={plan.language}, scenes={len(plan.scenes)}, "
+                    f"duration_sec={plan.duration_sec}, "
+                    f"attempt={attempt}/{effective_retries})"
+                )
+                return plan
+
+            except Exception as exc:
+                error_detail = f"{type(exc).__name__}: {exc}"
+                error_entry = f"Attempt {attempt}/{effective_retries}: {error_detail}"
+                errors.append(error_entry)
+                last_exc = exc
+                previous_error = error_detail
+                logger.warning(f"ContentPlan generation failed ({error_entry})")
+
+        raise ContentPlanGenerationError(
+            f"Failed to generate a valid ContentPlan after {effective_retries} "
+            f"attempt(s): {last_exc}",
+            attempts=effective_retries,
+            errors=errors,
+            last_error=last_exc,
+        ) from last_exc
+
+    def _get_theme_guidance(self, theme: str) -> str:
+        """Return concise creative guidance for a theme."""
+        guidance_map = {
+            "sigma_gaming": (
+                "Theme Guidance: Sigma Gaming — strategic mindset framed through "
+                "competitive decision-making, tactical foresight, and disciplined execution."
+            ),
+            "redpill_reality": (
+                "Theme Guidance: Redpill Reality — direct, clear-eyed perspective on "
+                "uncomfortable truths and personal accountability."
+            ),
+            "sigma_mindset": (
+                "Theme Guidance: Sigma Mindset — independent thinking, calm focus, "
+                "and quiet consistency over external validation."
+            ),
+            "stoic_philosophy": (
+                "Theme Guidance: Stoic Philosophy — emotional composure, control over "
+                "reactions, and grounded resilience."
+            ),
+            "monk_mode": (
+                "Theme Guidance: Monk Mode — deep uninterrupted focus, deliberate "
+                "solitude, and elimination of distractions."
+            ),
         }
+        return guidance_map.get(
+            theme,
+            f"Theme Guidance: {theme.replace('_', ' ').title()} — original, concrete, "
+            "and specific storytelling without recycled clichés.",
+        )
 
-        return vibe_map.get(theme, vibe_map["redpill_reality"])
+    def _build_content_plan_prompt(
+        self,
+        *,
+        theme: str,
+        language: Language,
+        style: str,
+        target_duration_sec: float,
+        scene_count: Optional[int],
+        default_asset_source: AssetSource,
+        seed: int,
+        plan_id: str,
+        previous_error: Optional[str] = None,
+    ) -> str:
+        """Construct the strict structured-JSON prompt for Gemini."""
+        if language == "tr":
+            language_rules = (
+                '- "language" MUST be "tr".\n'
+                '- Write "hook", "caption", every scene\'s "on_screen_text", '
+                '"voiceover_text", and "accessibility_description" in natural, '
+                "idiomatic Turkish.\n"
+                "- Preserve proper Turkish Unicode characters (ğ, ü, ş, ı, İ, ö, ç) "
+                "accurately; never ASCII-transliterate them and do not append "
+                "generic English hashtags."
+            )
+        else:
+            language_rules = (
+                '- "language" MUST be "en".\n'
+                '- Write "hook", "caption", every scene\'s "on_screen_text", '
+                '"voiceover_text", and "accessibility_description" in crisp, '
+                "idiomatic English."
+            )
 
-    def suggest_video_style(self, theme: str, music_vibe: str) -> str:
-        """Suggest appropriate video background style."""
-        suggestions = {
-            "aggressive_bass_heavy": ["sports_car_footage", "urban_night_drive", "gym_motivation", "predator_hunting"],
-            "dark_atmospheric": ["city_lights", "rain_aesthetic", "urban_night_drive"],
-            "ambient_phonk": ["nature_solitude", "abstract_geometric", "rain_aesthetic"],
-            "minimal_phonk": ["nature_solitude", "city_lights", "abstract_geometric"]
-        }
+        scene_count_rule = (
+            f"exactly {scene_count} ordered scenes"
+            if scene_count is not None
+            else f"between {MIN_SCENES} and {MAX_SCENES} ordered scenes"
+        )
 
-        options = suggestions.get(music_vibe, self.VIDEO_STYLES)
-        return random.choice(options)
-
-    def _build_generation_prompt(self, theme: Optional[str], style: str) -> str:
-        """Build comprehensive generation prompt for Gemini."""
-        theme = theme or random.choice(self.CONTENT_THEMES)
-
-        # Add variation instruction to avoid repeated quotes
-        variation_instructions = [
-            "Be VERY CREATIVE and ORIGINAL - avoid common motivational clichés.",
-            "Create something UNIQUE - not the typical 'hustle' or 'grind' quotes everyone uses.",
-            "Generate FRESH insight - challenge common beliefs in an unexpected way.",
-            "Write CONTROVERSIAL yet thoughtful - provoke real thinking, not just agreement.",
-            "Create something SPECIFIC and CONCRETE - avoid generic 'success' platitudes."
-        ]
-        variation_hint = random.choice(variation_instructions)
-
-        # Pick a specific caption style for this generation (not rotate)
-        caption_style_options = [
-            ("QUESTION", "Ask the audience a relatable question like: 'Does this happen to you?', 'Who can relate?', 'Are you ready?' - MUST include 2-3 hashtags at the end"),
-            ("CTA", "Use a call-to-action: 'Send this to someone who needs it', 'Tag a friend', 'Share if you agree', 'Who else feels this?' - MUST include 2-3 hashtags at the end"),
-            ("STATEMENT", "Make a powerful statement - MUST include 2-3 hashtags (#sigmamindset #redpillreality #motivation)")
-        ]
-        selected_style_name, selected_style_desc = random.choice(caption_style_options)
-
-        return f"""Generate a complete Instagram Reel content package for a {style} post.
+        prompt = f"""You are a creative director producing a structured JSON ContentPlan for a vertical short-form reel ({VIDEO_WIDTH}x{VIDEO_HEIGHT}, {FRAME_RATE} fps).
 
 Theme: {theme}
 Style: {style}
-
 {self._get_theme_guidance(theme)}
 
-CRITICAL REQUIREMENT FOR VARIETY:
-{variation_hint}
-Do NOT generate quotes similar to: "success is lonely", "comfort kills ambition", "everyone else is wrong", "discipline wins".
-Generate something FRESH and SPECIFIC to this theme.
+BILINGUAL COPY REQUIREMENTS:
+{language_rules}
 
-Generate a JSON response with:
-1. "prompt": A powerful 10-15 word quote/truth bomb (redpill style, no fluff, MUST BE ORIGINAL)
-2. "caption": Instagram caption under 150 chars using {selected_style_name} STYLE:
-   {selected_style_desc}
-   CRITICAL: Must include 2-3 hashtags. Make it authentic and engaging, NOT generic.
-3. "theme": The theme category
-4. "music_vibe": Phonk music style description
-5. "video_style": Background video description
-6. "hashtags": Array of MAXIMUM 3 relevant hashtags
-7. "music_search_terms": Array of 3-5 search terms to find the perfect phonk music (e.g., ["brazilian phonk dance mixed", "troll phonk bass boosted 808", "hardstyle gym remix", "distorted drift phonk", "aggressive techno phonk"])
-8. "video_search_terms": Array of 3-5 STRIKING search terms - MUST include animals, nature power, or extreme action. NO generic city/dark themes. Use: lions, tigers, eagles, sharks, storms, fire, volcanoes, explosions, racing, fighting. Examples: ["lion hunting predator 4k", "tiger roaring intense wild", "eagle diving attack", "storm lightning power", "motorcycle racing speed", "boxer fighting intense"]
-9. "video_description": Detailed visual description for video editor (e.g., "Close-up of lion's eyes, slow-motion, then cut to tiger roaring, dramatic lighting, fire in background"). This helps create custom visuals.
+VISUAL DIRECTION:
+- Write concrete, atmospheric, vertical 9:16 photographic or cinematic descriptions in each scene's "visual_prompt" that directly fit the theme and narrative arc (varied composition, lighting, architecture, textures, mood, or abstract visuals).
+- Write an explicit "negative_prompt" for every scene excluding watermarks, embedded text, logos, distortion, and low-quality artifacts.
+- Do NOT output keyword search queries or unrelated clichés.
 
-Requirements:
-- Quote must be POWERFUL, ORIGINAL, and thought-provoking
-- Caption should be authentic and engaging
-- Focus on hard truths that aren't overused
-- Avoid generic "sigma mindset" buzzwords
-- No cringe or corporate speak
-- Music search terms should be EXCITING and HIGH-ENERGY:
-  * Focus on: Brazilian Phonk, Hardstyle, Gym Phonk, Techno, Distorted Bass
-  * Avoid: Low energy "lofi" or "chill" beats unless theme forces it
-  * Examples: "brazilian phonk montage", "hardstyle zyzz", "sigma grindset music"
-- Video search terms should be DIVERSE and specific, searchable on YouTube/stock sites
-  * Vary the aesthetic: urban, nature, luxury, minimal, action, abstract, etc.
-  * Different locations and scenes
-  * Mix lighting: night, daylight, neon, sunset, rain, etc.
-- CRITICAL: Generate quotes that feel FRESH and UNIQUE, not recycled wisdom
+STRICT JSON SCHEMA CONTRACT (output ONLY a single valid JSON object with NO extra keys and NO surrounding commentary):
+Top-level keys (exact set — no additional properties permitted):
+- "plan_id": string (use "{plan_id}")
+- "language": one of {json.dumps(list(ALLOWED_LANGUAGES))} (must be "{language}")
+- "duration_sec": number between {MIN_DURATION_SEC} and {MAX_DURATION_SEC} (target {target_duration_sec:.2f})
+- "fps": {FRAME_RATE}
+- "width": {VIDEO_WIDTH}
+- "height": {VIDEO_HEIGHT}
+- "seed": non-negative integer (use {seed})
+- "scenes": array of {scene_count_rule}
+- "hook": non-empty string (punchy opening hook)
+- "caption": non-empty string (engaging short caption in "{language}")
+- "music_path": null
+- "voiceover_text": optional string or null
+- "voiceover_audio_path": null
+- "accessibility_description": optional string or null
 
-Output ONLY valid JSON, no explanations:"""
+Each item in "scenes" MUST contain ONLY these keys (no additional properties permitted):
+- "scene_id": unique non-empty string (e.g. "scene-1", "scene-2", ...)
+- "start_sec": number >= 0.0 (first scene MUST start at 0.0)
+- "end_sec": number > start_sec (contiguous with next scene; final scene end_sec MUST equal top-level "duration_sec")
+- "duration_sec": number > 0.0 equal to (end_sec - start_sec); sum of all scene duration_sec MUST equal top-level "duration_sec"
+- "visual_prompt": non-empty string describing the 9:16 visual frame
+- "negative_prompt": string listing artifacts/unwanted elements to avoid
+- "asset_source": one of {json.dumps(list(ALLOWED_ASSET_SOURCES))} (use "{default_asset_source}")
+- "asset_path": null
+- "motion_preset": one of {json.dumps(list(ALLOWED_MOTION_PRESETS))}
+- "transition": one of {json.dumps(list(ALLOWED_TRANSITIONS))}
+- "color_grade": one of {json.dumps(list(ALLOWED_COLOR_GRADES))}
+- "on_screen_text": optional concise overlay text string in "{language}" or null
 
-    def _sanitize_caption(self, caption: str) -> str:
-        """
-        Ensure caption has 2-3 hashtags and is under 150 chars.
+TIMELINE INVARIANTS:
+- Scenes must be strictly ordered, non-overlapping, and gapless from 0.0 to duration_sec.
+- Total duration_sec must be between {MIN_DURATION_SEC} and {MAX_DURATION_SEC} seconds.
+- Every media path field ("asset_path", "music_path", "voiceover_audio_path") MUST be null.
+"""
 
-        Args:
-            caption: Raw caption from API
-
-        Returns:
-            Cleaned caption with 2-3 hashtags
-        """
-        import re
-
-        # Find all hashtags
-        hashtags = re.findall(r'#\w+', caption)
-
-        # Track if we had hashtags originally
-        had_hashtags = len(hashtags) > 0
-
-        # If more than 3 hashtags, keep only the first 3
-        if len(hashtags) > 3:
-            # Remove extra hashtags from the caption
-            caption_text = caption
-            for ht in hashtags[3:]:
-                caption_text = caption_text.replace(ht, "").strip()
-            caption = caption_text
-
-        # If NO hashtags, add default ones
-        if not had_hashtags:
-            caption = caption + " #Motivation #Mindset #Success"
-
-        # Ensure caption is under 150 chars
-        # Preserve hashtags by truncating only the main text portion
-        if len(caption) > 150:
-            # Find where hashtags start
-            hashtag_match = re.search(r'\s(#\w+.*?)$', caption)
-            if hashtag_match:
-                # Separate main text and hashtags
-                hashtags_portion = hashtag_match.group(1)
-                main_text = caption[:hashtag_match.start()].strip()
-                # Truncate main text to fit within limit, leaving room for hashtags
-                max_main_len = 150 - len(hashtags_portion) - 4  # -4 for space + "..."
-                if max_main_len > 10:  # Ensure we have at least some text
-                    main_text = main_text[:max_main_len].rsplit(' ', 1)[0].strip() + '...'
-                    caption = main_text + " " + hashtags_portion
-                else:
-                    # Not enough room, just keep hashtags
-                    caption = hashtags_portion
-            else:
-                # No hashtags found, truncate normally
-                caption = caption[:150].rsplit(' ', 1)[0].strip() + '...'
-
-        return caption.strip()
-
-    def _parse_gemini_response(self, response_text: str) -> ContentSuggestion:
-        """Parse Gemini JSON response into ContentSuggestion."""
-        try:
-            # Extract JSON from response (Gemini sometimes adds markdown)
-            text = response_text.strip()
-            if "```json" in text:
-                text = text.split("```json")[1].split("```")[0].strip()
-            elif "```" in text:
-                text = text.split("```")[1].split("```")[0].strip()
-
-            data = json.loads(text)
-
-            # Sanitize caption to ensure max 3 hashtags and 150 chars
-            caption = self._sanitize_caption(data.get("caption", ""))
-
-            # Limit hashtags array to maximum 3
-            hashtags = data.get("hashtags", [])
-            if isinstance(hashtags, list) and len(hashtags) > 3:
-                hashtags = hashtags[:3]
-
-            return ContentSuggestion(
-                prompt=data.get("prompt", ""),
-                caption=caption,
-                theme=data.get("theme", "general"),
-                music_vibe=data.get("music_vibe", "aggressive_bass_heavy"),
-                video_style=data.get("video_style", "urban_night_drive"),
-                hashtags=hashtags,
-                music_search_terms=data.get("music_search_terms", ["phonk music", "bass boosted phonk"]),
-                video_search_terms=data.get("video_search_terms", ["aesthetic video", "urban night"]),
-                video_description=data.get("video_description", "")
+        if previous_error is not None:
+            prompt += (
+                "\nPREVIOUS ATTEMPT FAILED VALIDATION — REPAIR THE JSON TO FIX THIS ERROR:\n"
+                f"{previous_error}\n"
+                "Return ONLY the corrected JSON object matching the exact schema above.\n"
             )
 
-        except Exception as e:
-            logger.error(f"Failed to parse Gemini response: {e}")
-            return self._fallback_content_idea()
-
-    def _fallback_redpill_prompt(self) -> str:
-        """Fallback redpill prompts when API is unavailable."""
-        prompts = [
-            "Most people die at 25 but aren't buried until 75",
-            "Comfort is the enemy of progress",
-            "Your competition is working while you're sleeping",
-            "Discipline is choosing between what you want now and what you want most",
-            "The hardest choices require the strongest wills",
-            "Excellence is not an act but a habit",
-            "Pain is temporary, regret is forever",
-            "Success is lonely, failure is crowded",
-            "The grind never stops, neither should you",
-            "Weak men create hard times, hard times create strong men",
-            "Your excuses are not valid, only your results matter",
-            "The lion doesn't concern himself with the opinions of sheep",
-            "Mediocrity is a choice, excellence is earned",
-            "Comfort zones are where dreams go to die",
-            "The successful do what the unsuccessful won't",
-            "You're not behind, you're just not finished yet",
-            "Comparison is the thief of your own journey",
-            "The system rewards action, not intention",
-            "Your network determines your net worth",
-            "Most dreams die between the idea and the attempt",
-            "Patience is not inaction, it's strategic waiting",
-            "Fear is just data telling you something matters",
-            "Your past does not equal your future",
-            "Money is just concentrated attention and effort",
-            "Boredom is a sign you're not growing anymore"
-        ]
-        return random.choice(prompts)
-
-    def _fallback_two_part_quote(self) -> Dict[str, str]:
-        """Fallback two-part quotes when API is unavailable."""
-        two_part_quotes = [
-            {
-                "hook": "They don't want you...",
-                "payoff": "...to know real power comes from seeing the world as it is."
-            },
-            {
-                "hook": "Success isn't luck...",
-                "payoff": "...it's preparation meeting opportunity. Create your own reality."
-            },
-            {
-                "hook": "Your biggest enemy...",
-                "payoff": "...is the person you were yesterday. Be better."
-            },
-            {
-                "hook": "Money buys freedom...",
-                "payoff": "...don't let anyone tell you it doesn't matter."
-            },
-            {
-                "hook": "Winners do this...",
-                "payoff": "...what losers refuse to do. Discipline over motivation."
-            },
-            {
-                "hook": "The system is rigged...",
-                "payoff": "...to keep you poor. Break the mold."
-            },
-            {
-                "hook": "Comfort kills you...",
-                "payoff": "...growth only happens when you're in pain."
-            },
-            {
-                "hook": "You have time...",
-                "payoff": "...you just waste it. Be obsessed with progress."
-            },
-            {
-                "hook": "You're not ready...",
-                "payoff": "...and you never will be. Start anyway."
-            },
-            {
-                "hook": "Self-sabotage is...",
-                "payoff": "...choosing comfort over growth. Choose pain."
-            },
-            {
-                "hook": "Social media lies...",
-                "payoff": "...don't compare your life to their highlights."
-            },
-            {
-                "hook": "Passion is fake...",
-                "payoff": "...discipline is real. Do what is valuable."
-            },
-            {
-                "hook": "You fear success...",
-                "payoff": "...because it requires you to change."
-            },
-            {
-                "hook": "Ignorance is expensive...",
-                "payoff": "...invest in your mind or pay the price."
-            },
-            {
-                "hook": "Stop waiting...",
-                "payoff": "...no one is coming to save you."
-            }
-        ]
-        return random.choice(two_part_quotes)
-
-    def _get_theme_guidance(self, theme: str) -> str:
-        """Get specific guidance for each theme."""
-        guidance_map = {
-            "sigma_gaming": "Theme Guidance: Sigma Gaming - Strategic mindset through competitive gaming metaphors\n"
-                           "- Hook: Reference chess moves, racing strategy, competitive advantage, game tactics\n"
-                           "- Payoff: Connect gaming wisdom to real-life strategic thinking and winning mindset\n"
-                           "- Tone: Competitive, strategic, focused, disciplined, high-stakes\n"
-                           "- Examples: 'Think 3 moves ahead', 'Winners study the opponent', 'Strategy beats luck', 'Every decision is a move on the board'",
-            "redpill_reality": "Theme Guidance: Redpill Reality - Awakening to harsh truths\n"
-                              "- Hook: Reveal uncomfortable truths people ignore\n"
-                              "- Payoff: The deeper reality beneath comfortable lies\n"
-                              "- Tone: Direct, no-nonsense, eye-opening",
-            "sigma_mindset": "Theme Guidance: Sigma Mindset - Independent, strategic, disciplined\n"
-                            "- Hook: Challenge conventional thinking\n"
-                            "- Payoff: The sigma way of achieving mastery\n"
-                            "- Tone: Strong, independent, high-value",
-        }
-        return guidance_map.get(theme, f"Theme Guidance: {theme.replace('_', ' ').title()}\n- Focus on authenticity and originality for this theme")
-
-    def _fallback_content_idea(
-        self,
-        theme: Optional[str] = None,
-        style: str = "redpill_motivational"
-    ) -> ContentSuggestion:
-        """Fallback content generation without API."""
-        theme = theme or random.choice(self.CONTENT_THEMES)
-        prompt = self._fallback_redpill_prompt()
-
-        # Fallback captions with engagement styles (questions, CTAs, statements)
-        captions = [
-            # QUESTION style
-            f"Does this resonate with you? {prompt} #Motivation #Reality",
-            f"Who can relate? {prompt} #Truth #Mindset",
-            f"Are you ready for this? {prompt} #SigmaMindset #Success",
-            # CTA style
-            f"Tag someone who needs to hear this: {prompt} 💯",
-            f"Send this to someone who's sleeping on their potential {prompt} 🐺",
-            f"Share with a friend who gets it: {prompt} #RedPill",
-            # STATEMENT style
-            f"{prompt} 💪 #Motivation #Mindset #Success",
-            f"Real talk: {prompt} 🔥 #RedPill #Truth #Growth",
-            f"{prompt} ⚡ Time to level up. #Hustle #Grind #Win",
-            f"Facts: {prompt} 🎯 #SigmaMindset #HighValue #Boss"
-        ]
-
-        # Fallback music and video search terms - EXPANDED for diversity
-        # IMPORTANT: Music searches emphasize hard-hitting beats, no soft intros
-        music_searches = {
-            "redpill_reality": [
-                "brazilian phonk intense dance", "troll phonk 808 cowbell", "aggressive drift phonk bass",
-                "hardstyle gym remix zyzz", "dark techno aggressive", "distorted phonk montage"
-            ],
-            "sigma_mindset": [
-                "magna phonk slow reverb", "memphis doomshop phonk", "sigma grindset music hard",
-                "sahara phonk remix", "kordhell style phonk", "rave phonk high energy"
-            ],
-            "stoic_philosophy": [
-                "slowed reverb phonk atmospheric", "wave phonk hard", "dramatic cinematic bass",
-                "epic orchestral trap remix", "hans zimmer style bass boosted", "dark ambient intense"
-            ],
-            "monk_mode": [
-                "focused dark techno", "deep house focus mix", "minimal techno driving",
-                "cyberpunk midtempo bass", "dark synthwave aggressive", "night drive phonk"
-            ],
-            "financial_freedom": [
-                "luxury lifestyle beat trap", "wolf of wall street phonk", "billionaire mindset music",
-                "success motivation epic beat", "winning anthem hardstyle", "victory lap trap beat"
-            ],
-            "self_improvement": [
-                "zyzz hardstyle motivation", "tevvez legend style", "gym workout intense phonk",
-                "david goggins style music", "can't be touched remix", "energy surge hard bass"
-            ],
-            "brutal_truth": [
-                "dark horror phonk", "scary garry style phonk", "murder in my mind vibes",
-                "doomsday aggressive phonk", "distorted bass warning", "siren head phonk"
-            ],
-            "high_value_mindset": [
-                "metamorphosis phonk", "clean luxury trap beat", "gentlemen style phonk",
-                "james bond style trap remix", "matrix theme remix bass", "top g music theme"
-            ],
-            "sigma_gaming": [
-                "doom eternal metal remix", "cyberpunk combat music", "boss battle electronic intense",
-                "high octane racing music", "fps gaming montage music", "dubstep hard drop 2024"
-            ]
-        }
-
-        video_searches = {
-            "redpill_reality": [
-                "lion eyes close up predator", "tiger roaring intense wild",
-                "eagle hunting soaring 4k", "fire explosion bright intense",
-                "storm lightning striking power", "hurricane wind force nature",
-                "shark attacking wildlife dramatic", "volcano erupting lava power"
-            ],
-            "sigma_mindset": [
-                "lion hunting power predator", "wolf pack running wild",
-                "fighter boxing intense combat", "samurai sword sharp action",
-                "eagle diving fast hunter", "motorcycle racing extreme speed",
-                "rock climbing intense challenge", "weightlifter lifting maximum power"
-            ],
-            "stoic_philosophy": [
-                "mountains snow peak vast", "ocean waves massive crashing",
-                "ancient ruins power history", "forest ancient trees majesty",
-                "river flowing powerful nature", "thunder storm dark power",
-                "eagle soaring freedom", "bear standing strength wild"
-            ],
-            "monk_mode": [
-                "meditation zen focus peace", "candle flame glowing", "forest silence nature",
-                "waterfall flowing peaceful", "sunrise dawn calm quiet",
-                "book pages turning knowledge", "empty temple silence"
-            ],
-            "financial_freedom": [
-                "money rain falling gold", "diamonds sparkling wealth luxury",
-                "sports car racing fast", "mansion rooms opulent luxury",
-                "private jet interior exclusive", "yacht ocean luxury lifestyle",
-                "stock market rising up", "gold bars stacked wealth"
-            ],
-            "self_improvement": [
-                "gym training intense workout", "athlete running sprinting fast",
-                "boxer fighting intense combat", "martial artist kicking power",
-                "mountain climber ascending", "swimmer diving power water",
-                "sunrise motivation dawn", "fire burning intense energy"
-            ],
-            "brutal_truth": [
-                "fire burning bright intense", "storm dark ominous power",
-                "lightning strike electricity", "snake predator danger",
-                "volcano erupting power", "earthquake shaking ground",
-                "tornado spinning force", "tsunami wave power"
-            ],
-            "high_value_mindset": [
-                "luxury car sports fast", "mansion opulent interior", "diamonds sparkling",
-                "yacht ocean premium", "private jet luxury", "gold luxury wealth",
-                "private pool exclusive", "champagne luxury celebration"
-            ],
-            "sigma_gaming": [
-                "gaming intense focused player", "esports championship winning moment",
-                "racing game cockpit view", "strategy game intense play",
-                "fighting game combat intense", "chess player thinking focus",
-                "poker professional intense", "competitive gaming victory"
-            ]
-        }
-
-        # Randomly pick from available search terms for this theme (for diversity)
-        theme_music_terms = music_searches.get(theme, ["phonk music", "bass boosted"])
-        theme_video_terms = video_searches.get(theme, ["aesthetic video", "4k background"])
-
-        # Select random subset of search terms to ensure variety across runs
-        selected_music_terms = random.sample(theme_music_terms, min(3, len(theme_music_terms)))
-        selected_video_terms = random.sample(theme_video_terms, min(3, len(theme_video_terms)))
-
-        return ContentSuggestion(
-            prompt=prompt,
-            caption=random.choice(captions),
-            theme=theme,
-            music_vibe=random.choice(self.PHONK_VIBES),
-            video_style=random.choice(self.VIDEO_STYLES),
-            hashtags=["#Motivation", "#Mindset", "#Success"],
-            music_search_terms=selected_music_terms,
-            video_search_terms=selected_video_terms,
-            video_description=f"Striking {theme} visuals: {', '.join(selected_video_terms)}"
-        )
+        return prompt
 
 
-def create_gemini_generator() -> GeminiContentGenerator:
-    """Factory function to create Gemini generator."""
-    return GeminiContentGenerator()
+def create_gemini_generator(
+    api_key: Optional[str] = None,
+    *,
+    model_name: Optional[str] = None,
+    client: Any = None,
+    max_retries: int = GeminiContentGenerator.DEFAULT_MAX_RETRIES,
+    asset_root: Optional[Path | str] = None,
+) -> GeminiContentGenerator:
+    """Factory function to create a ``GeminiContentGenerator`` instance."""
+    return GeminiContentGenerator(
+        api_key=api_key,
+        model_name=model_name,
+        client=client,
+        max_retries=max_retries,
+        asset_root=asset_root,
+    )
