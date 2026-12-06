@@ -37,7 +37,7 @@ class VideoRepository:
         return self.session.query(Video).filter(Video.theme == theme).all()
 
     def increment_usage(self, video_id: int):
-        video = self.session.query(Video).get(video_id)
+        video = self.session.get(Video, video_id)
         if video:
             video.usage_count += 1
             video.last_used_at = datetime.utcnow()
@@ -75,7 +75,7 @@ class MusicRepository:
         return self.session.query(Music).filter(Music.bass_score >= min_bass_score).all()
 
     def increment_usage(self, music_id: int):
-        music = self.session.query(Music).get(music_id)
+        music = self.session.get(Music, music_id)
         if music:
             music.usage_count += 1
             music.last_used_at = datetime.utcnow()
@@ -109,7 +109,7 @@ class QuoteRepository:
         return self.session.query(Quote).filter(Quote.length <= max_length).all()
 
     def increment_usage(self, quote_id: int):
-        quote = self.session.query(Quote).get(quote_id)
+        quote = self.session.get(Quote, quote_id)
         if quote:
             quote.usage_count += 1
             quote.last_used_at = datetime.utcnow()
@@ -134,7 +134,7 @@ class GeneratedReelRepository:
         return reel
 
     def get_by_id(self, reel_id: int):
-        return self.session.query(GeneratedReel).get(reel_id)
+        return self.session.get(GeneratedReel, reel_id)
 
     def get_by_status(self, status: str):
         return self.session.query(GeneratedReel).filter(GeneratedReel.status == status).all()
@@ -146,7 +146,7 @@ class GeneratedReelRepository:
         return self.get_by_status("approved")
 
     def update_status(self, reel_id: int, status: str):
-        reel = self.session.query(GeneratedReel).get(reel_id)
+        reel = self.session.get(GeneratedReel, reel_id)
         if reel:
             reel.status = status
             if status == "approved":
@@ -269,7 +269,7 @@ class ScheduledPostRepository:
     def mark_published(self, post_id: int):
         """Transition a claimed row to the terminal `published` state."""
         now = datetime_helpers.utc_for_db(datetime_helpers.now_utc())
-        post = self.session.query(ScheduledPost).get(post_id)
+        post = self.session.get(ScheduledPost, post_id)
         if post:
             post.status = "published"
             post.published_at = now
@@ -287,7 +287,7 @@ class ScheduledPostRepository:
         now_aware = datetime_helpers.now_utc()
         delay_minutes = RETRY_DELAYS_MINUTES[min(retry_count - 1, len(RETRY_DELAYS_MINUTES) - 1)]
         next_attempt = datetime_helpers.utc_for_db(now_aware + timedelta(minutes=delay_minutes))
-        post = self.session.query(ScheduledPost).get(post_id)
+        post = self.session.get(ScheduledPost, post_id)
         if post:
             post.status = "retry_wait"
             post.retry_count = retry_count
@@ -304,7 +304,7 @@ class ScheduledPostRepository:
         Returns the resulting status ("retry_wait" or "failed"), or
         "missing" if the post no longer exists.
         """
-        post = self.session.query(ScheduledPost).get(post_id)
+        post = self.session.get(ScheduledPost, post_id)
         if not post:
             return "missing"
 
@@ -319,7 +319,7 @@ class ScheduledPostRepository:
     def mark_failed(self, post_id: int, sanitized_error: str, retry_count: int):
         """Transition a claimed row to the terminal `failed` state (retry budget exhausted)."""
         now = datetime_helpers.utc_for_db(datetime_helpers.now_utc())
-        post = self.session.query(ScheduledPost).get(post_id)
+        post = self.session.get(ScheduledPost, post_id)
         if post:
             post.status = "failed"
             post.retry_count = retry_count
@@ -337,7 +337,7 @@ class ScheduledPostRepository:
         currently `failed` (a no-op - this only applies to terminal failures).
         """
         now = datetime_helpers.utc_for_db(datetime_helpers.now_utc())
-        post = self.session.query(ScheduledPost).get(post_id)
+        post = self.session.get(ScheduledPost, post_id)
         if not post or post.status != "failed":
             return None
 
@@ -393,7 +393,7 @@ class ScheduledPostRepository:
         ).order_by(ScheduledPost.scheduled_time).all()
 
     def update_status(self, post_id: int, status: str):
-        post = self.session.query(ScheduledPost).get(post_id)
+        post = self.session.get(ScheduledPost, post_id)
         if post:
             post.status = status
             if status == "published":
@@ -402,7 +402,7 @@ class ScheduledPostRepository:
         return post
 
     def increment_retry(self, post_id: int):
-        post = self.session.query(ScheduledPost).get(post_id)
+        post = self.session.get(ScheduledPost, post_id)
         if post:
             post.retry_count += 1
             self.session.commit()
@@ -586,7 +586,7 @@ class JobRepository:
         return query.all()
 
     def update_status(self, job_id: int, status: str, result: str = None):
-        job = self.session.query(Job).get(job_id)
+        job = self.session.get(Job, job_id)
         if job:
             job.status = status
             if status == "running":
@@ -627,7 +627,7 @@ class ScheduleConfigRepository:
 
     def update(self, config_id: int, time: str = None, enabled: bool = None):
         """Update schedule config"""
-        config = self.session.query(ScheduleConfig).get(config_id)
+        config = self.session.get(ScheduleConfig, config_id)
         if config:
             if time is not None:
                 config.time = time
@@ -639,7 +639,7 @@ class ScheduleConfigRepository:
 
     def delete(self, config_id: int):
         """Delete schedule config"""
-        config = self.session.query(ScheduleConfig).get(config_id)
+        config = self.session.get(ScheduleConfig, config_id)
         if config:
             self.session.delete(config)
             self.session.commit()

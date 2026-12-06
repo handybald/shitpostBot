@@ -37,7 +37,7 @@ class TestScheduledTwoMinutesAheadPublishesOnce:
         # Tick #1: not due yet - nothing should happen.
         await orch.publish_scheduled_job()
         session = make_session()
-        still_pending = session.query(ScheduledPost).get(post_id)
+        still_pending = session.get(ScheduledPost, post_id)
         assert still_pending.status == "pending"
         assert instagram.calls == 0
         session.close()
@@ -47,7 +47,7 @@ class TestScheduledTwoMinutesAheadPublishesOnce:
         await orch.publish_scheduled_job()
 
         session = make_session()
-        published = session.query(ScheduledPost).get(post_id)
+        published = session.get(ScheduledPost, post_id)
         assert published.status == "published"
         assert instagram.calls == 1
         pub_count = session.query(PublishedPost).filter_by(reel_id=reel.id).count()
@@ -89,7 +89,7 @@ class TestRestartBeforeDueTime:
         await orch.publish_scheduled_job()
 
         session = make_session()
-        published = session.query(ScheduledPost).get(post_id)
+        published = session.get(ScheduledPost, post_id)
         assert published.status == "published"
         assert instagram.calls == 1
         session.close()
@@ -132,7 +132,7 @@ class TestRestartDuringPublishingRecovers:
         await orch.publish_scheduled_job()
 
         session = make_session()
-        final = session.query(ScheduledPost).get(post_id)
+        final = session.get(ScheduledPost, post_id)
         assert final.status == "published"
         assert instagram.calls == 1
         session.close()
