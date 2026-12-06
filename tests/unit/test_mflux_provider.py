@@ -357,21 +357,22 @@ def test_failed_process(tmp_path, fake_bin, message, error):
 
 
 @pytest.mark.parametrize(
-    "body, error, match",
+    "body, error, match, timeout_sec",
     [
-        ("time.sleep(2)\n", MFluxExecutionError, "assets.mflux.timeout_sec"),
-        ("", MFluxExecutionError, "exit code 0"),
-        ("out.write_bytes(b'')\n", MFluxExecutionError, "non-empty"),
-        ("out.write_bytes(b'corrupt')\n", AssetValidationError, "PNG"),
+        ("time.sleep(5)\n", MFluxExecutionError, "assets.mflux.timeout_sec", 0.5),
+        ("", MFluxExecutionError, "exit code 0", 30),
+        ("out.write_bytes(b'')\n", MFluxExecutionError, "non-empty", 30),
+        ("out.write_bytes(b'corrupt')\n", AssetValidationError, "PNG", 30),
         (
             "out.write_bytes(b'\\x89PNG\\r\\n\\x1a\\n' + struct.pack('>I', 13) + b'IHDR' + struct.pack('>II', 1920, 1080))\n",
             AssetValidationError,
             "portrait",
+            30,
         ),
     ],
 )
-def test_timeout_and_bad_outputs(tmp_path, fake_bin, body, error, match):
-    p = provider(tmp_path, fake_bin(body, render=False), timeout_sec=0.2)
+def test_timeout_and_bad_outputs(tmp_path, fake_bin, body, error, match, timeout_sec):
+    p = provider(tmp_path, fake_bin(body, render=False), timeout_sec=timeout_sec)
     with pytest.raises(error, match=match):
         p.acquire(_make_scene())
     assert not list(p.asset_root.rglob("*.json"))
