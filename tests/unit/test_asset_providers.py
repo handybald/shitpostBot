@@ -28,6 +28,7 @@ from src.assets import (
     FakeAssetProvider,
     KNOWN_UNCONFIGURED_SOURCES,
     LocalAssetProvider,
+    MFluxImageProvider,
     ProviderNotConfiguredError,
     ResolvedAsset,
     UnknownAssetProviderError,
@@ -823,15 +824,16 @@ def test_ai_video_provider_raises_provider_not_configured_error() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_default_registry_exposes_only_local_fake_and_ai_video(tmp_path: Path) -> None:
+def test_default_registry_exposes_local_fake_mflux_and_ai_video(tmp_path: Path) -> None:
     root = tmp_path / "assets"
     registry = create_default_registry(asset_root=root)
 
-    assert registry.available_providers() == ("ai_video", "fake", "local")
+    assert registry.available_providers() == ("ai_video", "fake", "local", "mflux")
     assert registry.has("local")
     assert registry.has("fake")
     assert registry.has("ai_video")
-    assert not registry.has("mflux")
+    assert registry.has("mflux")
+    assert isinstance(registry.get("mflux"), MFluxImageProvider)
     assert "mflux" in KNOWN_UNCONFIGURED_SOURCES
     assert ALLOWED_IMAGE_EXTENSIONS == frozenset({".png", ".jpg", ".jpeg", ".webp"})
     assert ALLOWED_VIDEO_EXTENSIONS == frozenset({".mp4", ".mov", ".webm", ".mkv"})
@@ -854,11 +856,11 @@ def test_registry_raises_not_configured_for_mflux_and_ai_video_without_fallback(
     registry = create_default_registry(asset_root=root)
 
     with pytest.raises(ProviderNotConfiguredError, match="not configured"):
-        registry.get("mflux")
+        AssetProviderRegistry().get("mflux")
 
     mflux_scene = _make_scene(asset_source="mflux")
     with pytest.raises(ProviderNotConfiguredError, match="not configured"):
-        registry.acquire_for_scene(mflux_scene)
+        AssetProviderRegistry().acquire_for_scene(mflux_scene)
 
     ai_scene = _make_scene(asset_source="ai_video")
     with pytest.raises(ProviderNotConfiguredError, match="not configured"):
