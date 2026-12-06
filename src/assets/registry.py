@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 from typing import Mapping, Optional, get_args
 
 from src.assets.ai_video_stub import AiVideoProvider
 from src.assets.fake_provider import FakeAssetProvider
 from src.assets.local_provider import LocalAssetProvider
+from src.assets.mflux_provider import MFluxImageProvider
 from src.assets.protocol import (
     AssetProvider,
     ProviderNotConfiguredError,
@@ -86,16 +88,25 @@ class AssetProviderRegistry:
         width: int = VIDEO_WIDTH,
         height: int = VIDEO_HEIGHT,
         provider_name: Optional[str] = None,
+        plan_id: Optional[str] = None,
     ) -> ResolvedAsset:
         """Acquire the asset for ``scene`` using ``provider_name`` or ``scene.asset_source``."""
         target = provider_name if provider_name is not None else scene.asset_source
         provider = self.get(target)
+        extra = {}
+        if plan_id is not None:
+            parameters = inspect.signature(provider.acquire).parameters
+            if "plan_id" in parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+            ):
+                extra["plan_id"] = plan_id
         return provider.acquire(
             scene,
             output_dir=output_dir,
             seed=seed,
             width=width,
             height=height,
+            **extra,
         )
 
     def acquire_for_plan(
@@ -114,6 +125,7 @@ class AssetProviderRegistry:
                 width=plan.width,
                 height=plan.height,
                 provider_name=provider_override,
+                plan_id=plan.plan_id,
             )
             for scene in plan.scenes
         ]
@@ -124,9 +136,10 @@ def create_default_registry(
     asset_root: Optional[Path | str] = None,
     config: Optional[Config] = None,
 ) -> AssetProviderRegistry:
-    """Create a registry pre-wired with local, fake, and ai_video stub providers."""
+    """Create a registry pre-wired with local, fake, mflux, and ai_video stub providers."""
     registry = AssetProviderRegistry()
     registry.register(LocalAssetProvider(asset_root=asset_root, config=config))
     registry.register(FakeAssetProvider(asset_root=asset_root, config=config))
+    registry.register(MFluxImageProvider(asset_root=asset_root, config=config))
     registry.register(AiVideoProvider())
     return registry

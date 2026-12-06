@@ -1,0 +1,380 @@
+"""Local subprocess-backed mflux still images (DEC-037 / DEC-043)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Optional
+
+from src.assets.local_provider import _read_png_dimensions
+from src.assets.protocol import AssetError, AssetValidationError, ResolvedAsset
+from src.content_plan.models import (
+    Scene,
+    VIDEO_HEIGHT,
+    VIDEO_WIDTH,
+    validate_path_within_asset_root,
+)
+from src.utils.config_loader import Config, get_config_instance
+from src.utils.executables import resolve_executable
+from src.utils.paths import asset_root as get_asset_root
+
+DEFAULT_MFLUX_MODEL = "schnell"
+DEFAULT_MFLUX_QUANTIZE = 4
+DEFAULT_MFLUX_STEPS = 4
+DEFAULT_MFLUX_WIDTH = VIDEO_WIDTH
+DEFAULT_MFLUX_HEIGHT = VIDEO_HEIGHT
+DEFAULT_MFLUX_OUTPUT_SUBDIR = "mflux"
+DEFAULT_MFLUX_TIMEOUT_SEC = 600.0
+_UNSET = object()
+
+
+class MFluxModelWeightsError(AssetError):
+    """Local model weights are missing or unavailable in the local cache."""
+
+
+class MFluxExecutionError(AssetError):
+    """The mflux executable failed or did not produce an image."""
+
+
+def _positive_int(value: object, key: str, *, coerce: bool = True) -> int:
+    if coerce and isinstance(value, str):
+        try:
+            value = int(value)
+        except ValueError:
+            pass
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise AssetValidationError(f"assets.mflux.{key} must be a positive integer")
+    return value
+
+
+def _portrait(width: int, height: int) -> None:
+    if height <= width:
+        raise AssetValidationError(
+            "assets.mflux.width / assets.mflux.height must be portrait (height > width)"
+        )
+
+
+def _missing_weights(detail: str) -> bool:
+    detail = detail.lower()
+    return any(
+        marker in detail
+        for marker in (
+            "localentrynotfound",
+            "repositorynotfound",
+            "weights not found",
+            "model not found",
+            "cannot find the requested files",
+            "not found in local cache",
+            "missing weights",
+            "missing model",
+            "offline mode",
+            "offlinemodeisenabled",
+            "outgoing traffic has been disabled",
+        )
+    ) or (
+        "no such file" in detail
+        and any(
+            word in detail
+            for word in (
+                "weight",
+                "model",
+                "safetensors",
+                "huggingface",
+                "cache",
+            )
+        )
+    )
+
+
+class MFluxImageProvider:
+    """Generate portrait PNGs locally with reproducible names and portable metadata."""
+
+    name: str = "mflux"
+
+    def __init__(
+        self,
+        asset_root: Optional[Path | str] = None,
+        *,
+        config: Optional[Config] = None,
+        model: object = _UNSET,
+        quantize: object = _UNSET,
+        steps: object = _UNSET,
+        width: object = _UNSET,
+        height: object = _UNSET,
+        output_subdir: object = _UNSET,
+        model_path: object = _UNSET,
+        timeout_sec: object = _UNSET,
+    ) -> None:
+        self._config = config if config is not None else get_config_instance()
+        root = (
+            Path(asset_root) if asset_root is not None else get_asset_root(self._config)
+        )
+        self._asset_root = root.expanduser().resolve(strict=False)
+        settings = self._config.get("assets.mflux", {})
+        if not isinstance(settings, dict):
+            raise AssetValidationError("assets.mflux must be a mapping")
+
+        def setting(key: str, override: object, default: object) -> object:
+            return settings.get(key, default) if override is _UNSET else override
+
+        model = setting("model", model, DEFAULT_MFLUX_MODEL)
+        if not isinstance(model, str) or not model.strip():
+            raise AssetValidationError("assets.mflux.model must be a non-empty string")
+        self._model = model.strip()
+        quantize = setting("quantize", quantize, DEFAULT_MFLUX_QUANTIZE)
+        self._quantize = (
+            None if quantize in (None, "") else _positive_int(quantize, "quantize")
+        )
+        self._steps = _positive_int(
+            setting("steps", steps, DEFAULT_MFLUX_STEPS), "steps"
+        )
+        self._width = _positive_int(
+            setting("width", width, DEFAULT_MFLUX_WIDTH), "width"
+        )
+        self._height = _positive_int(
+            setting("height", height, DEFAULT_MFLUX_HEIGHT), "height"
+        )
+        _portrait(self._width, self._height)
+        output_subdir = setting(
+            "output_subdir", output_subdir, DEFAULT_MFLUX_OUTPUT_SUBDIR
+        )
+        try:
+            self._output_subdir = validate_path_within_asset_root(
+                output_subdir, self._asset_root
+            )
+        except ValueError as exc:
+            raise AssetValidationError(f"assets.mflux.output_subdir: {exc}") from exc
+        model_path = setting("model_path", model_path, None)
+        if model_path is not None and not isinstance(model_path, str):
+            raise AssetValidationError("assets.mflux.model_path must be a string")
+        self._model_path = (
+            model_path.strip() or None if model_path is not None else None
+        )
+        timeout_sec = setting("timeout_sec", timeout_sec, DEFAULT_MFLUX_TIMEOUT_SEC)
+        try:
+            if isinstance(timeout_sec, bool):
+                raise ValueError
+            self._timeout_sec = float(timeout_sec)
+            if not math.isfinite(self._timeout_sec) or self._timeout_sec <= 0:
+                raise ValueError
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise AssetValidationError(
+                "assets.mflux.timeout_sec must be positive and finite"
+            ) from exc
+
+    @property
+    def asset_root(self) -> Path:
+        """Resolved root containing all generated assets."""
+        return self._asset_root
+
+    def _contained(
+        self,
+        path: Path,
+        target_dir: Optional[Path] = None,
+        *,
+        allow_root: bool = False,
+    ) -> Path:
+        try:
+            resolved = path.resolve(strict=False)
+            if not (allow_root and resolved == self._asset_root):
+                validate_path_within_asset_root(str(resolved), self._asset_root)
+            if target_dir is not None and not resolved.is_relative_to(target_dir):
+                raise ValueError(f"{path} escapes target directory {target_dir}")
+            return resolved
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise AssetValidationError(f"paths.asset_root containment: {exc}") from exc
+
+    def acquire(
+        self,
+        scene: Scene,
+        *,
+        output_dir: Optional[Path] = None,
+        seed: int = 0,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+        plan_id: Optional[str] = None,
+    ) -> ResolvedAsset:
+        """Invoke mflux and atomically publish deterministic scene metadata."""
+        prompt = scene.visual_prompt.strip()
+        if not prompt:
+            raise AssetValidationError("visual_prompt must not be blank")
+        negative_prompt = (scene.negative_prompt or "").strip()
+        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+            raise AssetValidationError("seed must be a non-negative integer")
+        width = _positive_int(
+            self._width if width is None else width, "width", coerce=False
+        )
+        height = _positive_int(
+            self._height if height is None else height, "height", coerce=False
+        )
+        _portrait(width, height)
+        if plan_id is not None and not isinstance(plan_id, str):
+            raise AssetValidationError("plan_id must be a string or None")
+        plan_id = plan_id.strip() or None if plan_id is not None else None
+        target_dir = self._contained(
+            (
+                Path(output_dir).expanduser()
+                if output_dir is not None
+                else self._asset_root / self._output_subdir
+            ),
+            allow_root=output_dir is not None,
+        )
+        data = dict(
+            plan_id=plan_id,
+            scene_id=scene.scene_id,
+            prompt=prompt,
+            negative_prompt=negative_prompt,
+            seed=seed,
+            model=self._model,
+            quantize=self._quantize,
+            steps=self._steps,
+            width=width,
+            height=height,
+        )
+        digest = hashlib.sha256(
+            json.dumps(data, sort_keys=True).encode("utf-8")
+        ).hexdigest()[:12]
+        ids = [plan_id, scene.scene_id] if plan_id is not None else [scene.scene_id]
+        prefix = "_".join(
+            re.sub(r"[^A-Za-z0-9_-]+", "_", value).strip("_")[:64] for value in ids
+        )
+        output_path = self._contained(target_dir / f"{prefix}_{digest}.png", target_dir)
+        sidecar_path = output_path.with_suffix(".json")
+        self._contained(sidecar_path, target_dir)
+        mflux_bin = resolve_executable("mflux", config=self._config)
+        resolved_model_path = None
+        local_path = self._model_path
+        if local_path is None and self._model.startswith(("/", "./", "../", "~/")):
+            local_path = self._model
+        if local_path is not None:
+            weights = Path(local_path).expanduser().resolve(strict=False)
+            if (
+                not weights.exists()
+                or (weights.is_dir() and not any(weights.iterdir()))
+                or (weights.is_file() and weights.stat().st_size == 0)
+            ):
+                raise MFluxModelWeightsError(
+                    f"Missing or empty local weights at {weights}. Check assets.mflux.model_path "
+                    "(MFLUX_MODEL_PATH) and assets.mflux.model (MFLUX_MODEL); local weights "
+                    "must be pre-downloaded; automatic download is out of scope."
+                )
+            if self._model_path is not None:
+                resolved_model_path = weights
+        target_dir.mkdir(parents=True, exist_ok=True)
+        argv = [mflux_bin, "--model", self._model, "--prompt", prompt]
+        if negative_prompt:
+            argv.extend(["--negative-prompt", negative_prompt])
+        if self._quantize is not None:
+            argv.extend(["--quantize", str(self._quantize)])
+        if resolved_model_path is not None:
+            argv.extend(["--path", str(resolved_model_path)])
+        argv.extend(
+            [
+                "--steps",
+                str(self._steps),
+                "--seed",
+                str(seed),
+                "--width",
+                str(width),
+                "--height",
+                str(height),
+                "--output",
+                str(output_path),
+            ]
+        )
+        existed_before = output_path.exists()
+
+        def cleanup() -> None:
+            if not existed_before:
+                output_path.unlink(missing_ok=True)
+
+        # Set these before the child imports Hugging Face / Transformers. Even
+        # cache-based loading must never download missing weights or tokenizers.
+        child_env = os.environ.copy()
+        child_env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+        try:
+            result = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                timeout=self._timeout_sec,
+                check=False,
+                shell=False,
+                env=child_env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            cleanup()
+            raise MFluxExecutionError(
+                "mflux timed out; check assets.mflux.timeout_sec, assets.mflux.model, assets.mflux.steps"
+            ) from exc
+        except OSError as exc:
+            cleanup()
+            raise MFluxExecutionError(
+                f"Cannot invoke mflux; check tools.mflux_bin: {exc}"
+            ) from exc
+        if result.returncode != 0:
+            cleanup()
+            detail = f"{result.stderr}\n{result.stdout}".strip()
+            error = (
+                MFluxModelWeightsError
+                if _missing_weights(detail)
+                else MFluxExecutionError
+            )
+            raise error(
+                f"mflux exit code {result.returncode}; check tools.mflux_bin, assets.mflux.model, "
+                f"assets.mflux.model_path, assets.mflux.quantize, assets.mflux.steps. "
+                f"Local weights must be pre-downloaded. Details: {detail[:2000]}"
+            )
+        output_path = self._contained(output_path, target_dir)
+        self._contained(sidecar_path, target_dir)
+        if not output_path.is_file() or output_path.stat().st_size == 0:
+            raise MFluxExecutionError(
+                f"mflux exit code 0 produced no non-empty image at {output_path}; check tools.mflux_bin"
+            )
+        actual_width, actual_height = _read_png_dimensions(output_path)
+        _portrait(actual_width, actual_height)
+        relative_path = output_path.relative_to(self._asset_root).as_posix()
+        data.update(width=actual_width, height=actual_height, output_path=relative_path)
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=".mflux_sidecar_", suffix=".tmp", dir=str(target_dir)
+        )
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(
+                    json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False)
+                    + "\n"
+                )
+            os.replace(tmp_path, sidecar_path)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
+        return ResolvedAsset(
+            scene_id=scene.scene_id,
+            provider=self.name,
+            media_type="image",
+            path=output_path,
+            relative_path=relative_path,
+            width=actual_width,
+            height=actual_height,
+            seed=seed,
+            duration_sec=None,
+            metadata={
+                "sidecar_path": str(sidecar_path),
+                "sidecar_relative_path": sidecar_path.relative_to(
+                    self._asset_root
+                ).as_posix(),
+                "model": self._model,
+                "quantize": self._quantize,
+                "steps": self._steps,
+                "plan_id": plan_id,
+                "prompt": prompt,
+                "negative_prompt": negative_prompt,
+            },
+        )

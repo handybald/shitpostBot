@@ -40,6 +40,18 @@ paths:
   asset_root: ${ASSET_ROOT:data/raw}
   output_root: ${OUTPUT_ROOT:data/output}
 
+# Local AI image generation (DEC-037 / DEC-043 / BOT-021).
+assets:
+  mflux:
+    model: ${MFLUX_MODEL:schnell}          # Override with dev on M5
+    quantize: ${MFLUX_QUANTIZE:4}          # 4-bit for 16 GB; override with 8 on M5
+    steps: ${MFLUX_STEPS:4}                # Override e.g. 20 for dev
+    width: ${MFLUX_WIDTH:1080}
+    height: ${MFLUX_HEIGHT:1920}
+    output_subdir: ${MFLUX_OUTPUT_SUBDIR:mflux}
+    model_path: ${MFLUX_MODEL_PATH:}       # Empty = mflux local cache
+    timeout_sec: ${MFLUX_TIMEOUT_SEC:600}
+
 video:
   output_dir: "data/output"
   font_name: "Impact"

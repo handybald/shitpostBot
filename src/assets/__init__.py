@@ -9,6 +9,11 @@ from src.assets.local_provider import (
     ALLOWED_VIDEO_EXTENSIONS,
     LocalAssetProvider,
 )
+from src.assets.mflux_provider import (
+    MFluxExecutionError,
+    MFluxImageProvider,
+    MFluxModelWeightsError,
+)
 from src.assets.protocol import (
     AssetError,
     AssetNotFoundError,
@@ -40,6 +45,9 @@ __all__ = [
     "KNOWN_UNCONFIGURED_SOURCES",
     "LocalAssetProvider",
     "MediaType",
+    "MFluxExecutionError",
+    "MFluxImageProvider",
+    "MFluxModelWeightsError",
     "ProviderNotConfiguredError",
     "ResolvedAsset",
     "UnknownAssetProviderError",
