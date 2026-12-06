@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
+from telegram.error import BadRequest
 
 from src.controllers.telegram_bot import TelegramBot
 from src.database.models import GeneratedReel, ScheduledPost
@@ -452,3 +453,109 @@ async def test_command_reject_refuses_publishing_and_published(
 
     assert len(update.message.replies) == 1
     assert update.message.replies[0][0] == f"❌ Cannot reject reel #{reel.id}: {expected_message}"
+
+
+@pytest.mark.asyncio
+async def test_button_reject_caption_edit_bad_request_falls_back_to_text_edit(
+    bot, make_reel, db_session, make_session
+):
+    reel = make_reel()
+    reel.status = "pending"
+    db_session.commit()
+
+    update = FakeCallbackUpdate(111, f"reject_{reel.id}")
+
+    async def fail_caption(**kwargs):
+        raise BadRequest("Message has no caption")
+
+    update.callback_query.edit_message_caption = fail_caption
+
+    await bot.button_reject(update, context=None)
+
+    with make_session() as session:
+        assert session.get(GeneratedReel, reel.id).status == "rejected"
+
+    assert update.callback_query.answers == [("❌ Reel rejected and deleted", True)]
+    assert len(update.callback_query.edits) == 1
+    assert update.callback_query.edits[0][0] == "text"
+
+
+@pytest.mark.asyncio
+async def test_button_reject_both_edits_bad_request_completes_cleanly(
+    bot, make_reel, db_session, make_session
+):
+    reel = make_reel()
+    reel.status = "pending"
+    db_session.commit()
+
+    update = FakeCallbackUpdate(111, f"reject_{reel.id}")
+
+    async def fail_caption(**kwargs):
+        raise BadRequest("Message has no caption")
+
+    async def fail_text(*args, **kwargs):
+        raise BadRequest("Message is not modified")
+
+    update.callback_query.edit_message_caption = fail_caption
+    update.callback_query.edit_message_text = fail_text
+
+    await bot.button_reject(update, context=None)
+
+    with make_session() as session:
+        assert session.get(GeneratedReel, reel.id).status == "rejected"
+
+    assert update.callback_query.answers == [("❌ Reel rejected and deleted", True)]
+    assert update.callback_query.edits == []
+
+
+@pytest.mark.asyncio
+async def test_button_reject_caption_edit_runtime_error_skips_text_fallback(
+    bot, make_reel, db_session, make_session
+):
+    reel = make_reel()
+    reel.status = "pending"
+    db_session.commit()
+
+    update = FakeCallbackUpdate(111, f"reject_{reel.id}")
+
+    async def fail_caption(**kwargs):
+        raise RuntimeError("unexpected edit failure")
+
+    update.callback_query.edit_message_caption = fail_caption
+
+    await bot.button_reject(update, context=None)
+
+    with make_session() as session:
+        assert session.get(GeneratedReel, reel.id).status == "rejected"
+
+    assert update.callback_query.edits == []
+    assert update.callback_query.answers == [
+        ("❌ Reel rejected and deleted", True),
+        ("Error: unexpected edit failure", True),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_approve_reel_caption_edit_bad_request_falls_back_to_text_edit(
+    bot, make_reel, db_session, make_session
+):
+    reel = make_reel()
+    reel.status = "pending"
+    reel.approved_at = None
+    db_session.commit()
+
+    query = FakeQuery(f"approve_{reel.id}")
+
+    async def fail_caption(**kwargs):
+        raise BadRequest("Message has no caption")
+
+    query.edit_message_caption = fail_caption
+
+    await bot.approve_reel(query, reel.id, context=None)
+
+    with make_session() as session:
+        assert session.get(GeneratedReel, reel.id).status == "approved"
+
+    assert len(query.answers) == 1
+    assert len(query.edits) == 1
+    assert query.edits[0][0] == "text"

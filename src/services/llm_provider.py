@@ -497,8 +497,10 @@ class LLMProvider:
                 try:
                     generator = GeminiGenerator(api_key=gemini_key)
                     logger.info("Auto-selected Gemini as primary generator")
-                except:
-                    pass
+                except ImportError:
+                    logger.warning("Gemini not available (install: pip install google-genai)")
+                except Exception as e:
+                    logger.warning(f"Gemini auto-selection failed, using fallback: {e}")
 
         if generator is None:
             generator = TemplateGenerator()
