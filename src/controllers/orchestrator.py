@@ -852,7 +852,7 @@ class BotOrchestrator:
         session = get_session()
         try:
             sched_repo = ScheduledPostRepository(session)
-            post = session.query(ScheduledPost).get(scheduled_post_id)
+            post = session.get(ScheduledPost, scheduled_post_id)
             if not post:
                 return False, f"Scheduled post #{scheduled_post_id} not found"
 

@@ -38,7 +38,7 @@ class TestAtomicClaim:
         assert claimed_b is False  # second worker must not also claim it
 
         session_b.refresh_all = None  # no-op, just documenting intent
-        refreshed = session_b.query(type(post)).get(post.id)
+        refreshed = session_b.get(type(post), post.id)
         session_b.refresh(refreshed)
         assert refreshed.status == "publishing"
 
