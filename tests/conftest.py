@@ -119,12 +119,61 @@ def fake_clock(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_real_network(monkeypatch):
     """Guarantee no test in this suite ever makes a real network call.
-    Scheduling/publishing tests must only ever exercise fakes/mocks."""
+    Blocks outbound requests via ``requests``, ``urllib.request`` /
+    ``http.client``, and ``httpx`` (sync and async)."""
+    import http.client
+    import urllib.request
+
     import requests
 
-    def _boom(*args, **kwargs):
+    def _requests_boom(*args, **kwargs):
         raise AssertionError("a test tried to make a real network request via `requests`")
 
-    monkeypatch.setattr(requests, "request", _boom)
-    monkeypatch.setattr(requests, "get", _boom)
-    monkeypatch.setattr(requests, "post", _boom)
+    def _urllib_boom(*args, **kwargs):
+        raise AssertionError("a test tried to make a real network request via `urllib.request`")
+
+    def _http_client_boom(*args, **kwargs):
+        raise AssertionError("a test tried to make a real network request via `http.client`")
+
+    monkeypatch.setattr(requests, "request", _requests_boom)
+    monkeypatch.setattr(requests, "get", _requests_boom)
+    monkeypatch.setattr(requests, "post", _requests_boom)
+    monkeypatch.setattr(requests.Session, "request", _requests_boom)
+
+    monkeypatch.setattr(urllib.request, "urlopen", _urllib_boom)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _urllib_boom)
+    monkeypatch.setattr(http.client.HTTPConnection, "connect", _http_client_boom)
+    monkeypatch.setattr(http.client.HTTPSConnection, "connect", _http_client_boom)
+
+    try:
+        import httpx
+    except ImportError:
+        httpx = None
+
+    if httpx is not None:
+        def _httpx_boom(*args, **kwargs):
+            raise AssertionError("a test tried to make a real network request via `httpx`")
+
+        async def _async_httpx_boom(*args, **kwargs):
+            raise AssertionError("a test tried to make a real network request via `httpx`")
+
+        for func_name in (
+            "request",
+            "get",
+            "post",
+            "put",
+            "patch",
+            "delete",
+            "head",
+            "options",
+            "stream",
+        ):
+            if hasattr(httpx, func_name):
+                monkeypatch.setattr(httpx, func_name, _httpx_boom)
+
+        monkeypatch.setattr(httpx.Client, "send", _httpx_boom)
+        monkeypatch.setattr(httpx.HTTPTransport, "handle_request", _httpx_boom)
+        monkeypatch.setattr(httpx.AsyncClient, "send", _async_httpx_boom)
+        monkeypatch.setattr(
+            httpx.AsyncHTTPTransport, "handle_async_request", _async_httpx_boom
+        )
