@@ -14,6 +14,7 @@ from typing import Optional, Dict, Any
 from pathlib import Path
 
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaVideo
+from telegram.error import TelegramError
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, ContextTypes
 from telegram.constants import ParseMode
 
@@ -768,12 +769,13 @@ Data updates as you get engagement on Instagram
                     caption=f"❌ *Reel #{reel_id} Rejected*\n\nDeleted from queue",
                     parse_mode=ParseMode.MARKDOWN
                 )
-            except:
+            except TelegramError as e:
                 # Fallback if message is text-only
+                logger.debug(f"Caption edit failed for reel #{reel_id}, trying text edit: {e}")
                 try:
                     await query.edit_message_text("❌ Reel rejected and deleted from queue")
-                except:
-                    pass
+                except TelegramError as e2:
+                    logger.debug(f"Text edit failed for reel #{reel_id}: {e2}")
 
             logger.info(f"Reel #{reel_id} rejected by user {update.effective_user.id}")
 
@@ -1028,12 +1030,13 @@ Ready for approval?
             # Try to edit caption if it's a video message, otherwise edit text
             try:
                 await query.edit_message_caption(caption=caption, parse_mode=ParseMode.MARKDOWN)
-            except:
+            except TelegramError as e:
                 # Fallback if message is text-only
+                logger.debug(f"Caption edit failed for reel #{reel_id}, trying text edit: {e}")
                 try:
                     await query.edit_message_text(text)
-                except:
-                    pass  # Message already edited by Telegram
+                except TelegramError as e2:
+                    logger.debug(f"Text edit failed for reel #{reel_id}: {e2}")
 
             logger.info(f"Reel #{reel_id} approved via button (scheduled: {success})")
 
@@ -1468,5 +1471,5 @@ Next wake-up: {next_wakeup_str}
                     await application.updater.stop()
                 await application.stop()
                 await application.shutdown()
-            except:
-                pass
+            except Exception as e:
+                logger.debug(f"Telegram bot shutdown cleanup error: {e}")
