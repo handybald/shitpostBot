@@ -20,7 +20,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()
 
-from src.database import init_db, get_session
+from src.database import get_engine, get_session
 from src.controllers import TelegramBot, BotOrchestrator
 from src.analytics import PerformanceAnalyzer
 from src.utils.logger import get_logger
@@ -33,7 +33,7 @@ def setup_database():
     """Initialize database."""
     logger.info("Setting up database...")
     try:
-        engine = init_db()
+        engine = get_engine()
         logger.info("✅ Database ready")
         return engine
     except Exception as e:

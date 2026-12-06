@@ -46,6 +46,7 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
 
 - SQLAlchemy with SQLite at `sqlite:///./database/bot.db`. The URL is hardcoded in code, and the relative path resolves against the process working directory. **Verified** (`src/database/__init__.py:8`)
 - `init_db()` turns on WAL mode and creates tables with `Base.metadata.create_all`. **Verified** (`src/database/__init__.py:11-23`)
+- `get_session()` with no argument reuses one process-wide engine/sessionmaker, created lazily and thread-safely by `get_engine()`, which runs `init_db()` (create_all + migrations) once per process. `main.py` `setup_database()` initialises it at startup. **Verified** (BOT-008).
 - Models are in `src/database/models.py` (Video, Music, Quote, GeneratedReel, ScheduledPost, PublishedPost, PostMetrics, ContentCalendar, ScheduleConfig, Job, AgentLog). Repositories are in `src/database/repositories.py`. **Verified**
 - `config/config.yaml:155-156` declares `database.url` with the same value, but nothing in `src/` or `main.py` reads it. **Verified** by grep
 - Alembic is declared as a dependency (`requirements.txt:8`), but there is no `alembic.ini` and no migrations directory. The schema comes only from `create_all`. **Verified**
