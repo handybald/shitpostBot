@@ -35,6 +35,7 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
 | Processor | `src/processors/video_generator.py` `VideoGenerator` | Builds reels with `ffmpeg`/`ffprobe` via `subprocess`; `generate()` hardcodes `/usr/bin/ffmpeg`, other calls use bare names | **Verified** (`video_generator.py:14`, `:323-338`, `:491-507`) |
 | Processor | `src/processors/quality_checker.py` `QualityChecker` | Probes output with `ffprobe` (default duration window 10.0-15.0 s) | **Verified** (`quality_checker.py:25-33`, `:63-68`) |
 | Rendering | `src/rendering/quality_gate.py` `validate_reel` | Hard pass/fail quality gate using `ffprobe` and `ffmpeg -af ebur128=peak=true` (via `resolve_executable`): enforces 1080x1920, 30/1 fps, h264/aac, 10.0-15.0 s within +/-1/30 s of plan, -14.0 LUFS +/-1.5 (silence `-inf` fails per DEC-042), true peak <= -1.0 dBTP. Not yet wired into the pipeline. | **Verified** (`quality_gate.py`) |
+| Renderer (`renderer/`, BOT-022) | `renderer/src/Root.tsx`, `ReelComposition.tsx`, `src/lib/{timeline,motion,grades,captions}.ts` | Fresh Remotion 4.0.500 TypeScript composition `Reel` consuming `{plan, captions?, maxWordsPerLine?}`; local assets resolve via `--public-dir=<ASSET_ROOT>` and `staticFile(asset_path)` (URLs, absolute paths, and `..` segments are rejected). Outputs 1080x1920, 30 fps, H.264 (`yuv420p`) / AAC with exact `planFrameCount(plan)` frames, cover-fit framing, deterministic motion presets, transitions (`cut`/`fade`/`flash`), color grades, and safe-area overlays/captions. | **Verified** (`renderer/src/`) |
 | Processor | `src/processors/audio_processor.py` `AudioProcessor` | Music analysis with librosa/numpy (optional imports). Exported from the package, but no use outside it was found. | **Verified** (`audio_processor.py:15-20`, `src/processors/__init__.py:5`) |
 | Processor | `src/processors/content_selector.py` `ContentSelector` | Picks video, music and quote combinations from the DB repositories | **Verified** (`content_selector.py:10`, `:30`) |
 | Analytics | `src/analytics/performance_analyzer.py` `PerformanceAnalyzer` | Engagement analysis, used by `main.py --analytics` | **Verified** (`performance_analyzer.py:27`, `main.py:89`) |
@@ -54,6 +55,7 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
 ### Tests
 
 - The only test module is `tests/test_config_loader.py`. **Verified**
+- Renderer unit tests live in `renderer/test/{timeline,motion,captions}.test.ts` (run with `npm --prefix renderer test`), plus the smoke render check `npm --prefix renderer run render:smoke`. **Verified** (`renderer/package.json`)
 
 ### Note on legacy stock-media code
 

@@ -1,0 +1,75 @@
+{
+  "plan": {
+    "plan_id": "smoke-fixture-001",
+    "language": "en",
+    "duration_sec": 10.0,
+    "fps": 30,
+    "width": 1080,
+    "height": 1920,
+    "seed": 42,
+    "scenes": [
+      {
+        "scene_id": "scene-1",
+        "start_sec": 0.0,
+        "end_sec": 4.0,
+        "duration_sec": 4.0,
+        "visual_prompt": "Vertical gradient still frame for push-in motion check",
+        "negative_prompt": "",
+        "asset_source": "local",
+        "asset_path": "still.jpg",
+        "motion_preset": "push_in",
+        "transition": "cut",
+        "color_grade": "neutral",
+        "on_screen_text": "Local Renderer Smoke Test"
+      },
+      {
+        "scene_id": "scene-2",
+        "start_sec": 4.0,
+        "end_sec": 7.0,
+        "duration_sec": 3.0,
+        "visual_prompt": "Animated vertical stripes clip for fade transition and pan check",
+        "negative_prompt": "",
+        "asset_source": "local",
+        "asset_path": "clip.mp4",
+        "motion_preset": "pan_left",
+        "transition": "fade",
+        "color_grade": "warm_film",
+        "on_screen_text": null
+      },
+      {
+        "scene_id": "scene-3",
+        "start_sec": 7.0,
+        "end_sec": 10.0,
+        "duration_sec": 3.0,
+        "visual_prompt": "Monochrome gradient still frame for flash transition and parallax check",
+        "negative_prompt": "",
+        "asset_source": "local",
+        "asset_path": "still.jpg",
+        "motion_preset": "parallax",
+        "transition": "flash",
+        "color_grade": "monochrome",
+        "on_screen_text": null
+      }
+    ],
+    "hook": "Three quick cuts to verify the local renderer.",
+    "caption": "Deterministic vertical reel smoke fixture.",
+    "music_path": null,
+    "voiceover_text": "Testing the local Remotion renderer.",
+    "voiceover_audio_path": "voice.m4a",
+    "accessibility_description": "Three-scene vertical test reel with still image, video clip, and transitions."
+  },
+  "captions": [
+    {"word": "Testing", "startSec": 0.4, "endSec": 0.9},
+    {"word": "the", "startSec": 0.9, "endSec": 1.1},
+    {"word": "local", "startSec": 1.1, "endSec": 1.5},
+    {"word": "renderer.", "startSec": 1.5, "endSec": 2.1},
+    {"word": "Clean", "startSec": 4.3, "endSec": 4.8},
+    {"word": "fade", "startSec": 4.8, "endSec": 5.3},
+    {"word": "and", "startSec": 5.3, "endSec": 5.6},
+    {"word": "pan!", "startSec": 5.6, "endSec": 6.2},
+    {"word": "Flash", "startSec": 7.4, "endSec": 7.9},
+    {"word": "to", "startSec": 7.9, "endSec": 8.2},
+    {"word": "monochrome.", "startSec": 8.2, "endSec": 9.1}
+  ],
+  "maxWordsPerLine": 4
+}

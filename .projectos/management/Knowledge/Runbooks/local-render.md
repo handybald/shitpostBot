@@ -84,3 +84,38 @@ To fix it:
 1. Install the tool using the hint in the error message, or confirm its location with `which <tool>` / `ls -l /opt/homebrew/bin/<tool>`.
 2. If the binary is installed outside `PATH`, export the named env var (for example `FFMPEG_BIN=/opt/homebrew/bin/ffmpeg`) or set the `tools.*` key in `config/config.yaml`.
 3. Note that an invalid configured override raises `ExecutableNotFoundError` immediately and does not silently fall back to `PATH`; clear the override (`""`) to restore `PATH` lookup.
+
+## Renderer commands (`renderer/`, BOT-022)
+
+Install dependencies, typecheck, run unit tests, and run the end-to-end smoke render:
+
+```bash
+npm --prefix renderer ci --ignore-scripts
+npm --prefix renderer run typecheck
+npm --prefix renderer test
+npm --prefix renderer run render:smoke
+```
+
+> **Note on `tsc` from repository root:** `npm --prefix renderer run typecheck` runs `tsc --noEmit` inside `renderer/`. If invoking `tsc` via `npm --prefix renderer exec` from the repository root, pass the project file explicitly: `npm --prefix renderer exec tsc -- -p renderer/tsconfig.json --noEmit`.
+
+> **First-run network requirement:** The first `render:smoke` (or `npx --prefix renderer remotion browser ensure`) downloads Remotion's headless Chrome browser once, so it needs network access on that initial run. Subsequent renders run offline against local files only.
+
+### Regenerating smoke fixtures (`renderer/fixtures/assets/`)
+
+Checked-in fixtures must stay under 200 KB total. Regenerate `still.jpg` and `clip.mp4` with system `ffmpeg` (`brew install ffmpeg`, which includes the `testsrc2` filter), and `voice.m4a` with either system `ffmpeg` or Remotion's bundled FFmpeg (`npx --prefix renderer remotion ffmpeg`, which includes `sine` and `libx264` but omits `testsrc2`):
+
+```bash
+ffmpeg -y -f lavfi -i testsrc2=s=540x960:r=1:d=1 -frames:v 1 -q:v 8 renderer/fixtures/assets/still.jpg
+ffmpeg -y -f lavfi -i testsrc2=s=270x480:r=30:d=4 -c:v libx264 -pix_fmt yuv420p -b:v 60k -r 30 -an -movflags +faststart renderer/fixtures/assets/clip.mp4
+npx --prefix renderer remotion ffmpeg -y -f lavfi -i sine=frequency=440:duration=2 -c:a aac -b:a 32k renderer/fixtures/assets/voice.m4a
+```
+
+To normalize an existing `clip.mp4` using only Remotion's bundled FFmpeg (no system `ffmpeg` required):
+
+```bash
+npx --prefix renderer remotion ffmpeg -y -i renderer/fixtures/assets/clip.mp4 -c:v libx264 -pix_fmt yuv420p -b:v 60k -r 30 -an -movflags +faststart renderer/fixtures/assets/clip.tmp.mp4 && mv renderer/fixtures/assets/clip.tmp.mp4 renderer/fixtures/assets/clip.mp4
+```
+
+### Known limitation
+
+Video assets shorter than their scene are not looped. Callers must supply clips at least as long as the scene. Asset-length probing belongs to the orchestration tasks (T10/T12).
