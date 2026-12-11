@@ -119,3 +119,11 @@ npx --prefix renderer remotion ffmpeg -y -i renderer/fixtures/assets/clip.mp4 -c
 ### Known limitation
 
 Video assets shorter than their scene are not looped. Callers must supply clips at least as long as the scene. Asset-length probing belongs to the orchestration tasks (T10/T12).
+
+## Python renderer adapter (BOT-024)
+
+- Entry point: `src.rendering.render_plan(plan, ...)` (re-exported with `RenderResult`, `RenderError`, and `QualityGateError` from `src.rendering`).
+- A local background music track (`plan.music_path`) is required on every local render (DEC-042); missing music fails pre-flight before any subprocess runs.
+- Staging files live inside `OUTPUT_ROOT` as `.tmp_<plan_id>_<token>.*` so atomic promotion stays on one filesystem, and are unlinked on any error.
+- Post-render FFmpeg mastering copies video losslessly (`-c:v copy`) and runs two-pass EBU R128 `loudnorm` to `-14.0 LUFS` / `-1.0 dBTP` (AAC 192k, 48 kHz).
+- Outputs promote atomically via `os.replace` to `<OUTPUT_ROOT>/<plan_id>.mp4` and deterministic `<OUTPUT_ROOT>/<plan_id>.render.json` only after `validate_reel` passes.
