@@ -1,25 +1,9 @@
 """Non-destructive schema migration runner (Alembic wrapper).
 
-`init_db()` always calls `Base.metadata.create_all()` first, which creates
-any *missing tables* for a brand-new install but - critically - does NOT
-add new columns to tables that already exist on disk. Since issue #2 adds
-new columns to `scheduled_posts` on an existing table, a real migration is
-required to bring already-deployed databases (e.g. database/bot.db) up to
-date without dropping any existing reels or schedules.
-
-This module figures out, for any given engine, which of three situations
-applies and does the minimal safe thing:
-
-  1. Brand new database (no tables at all before create_all ran): the
-     schema `create_all()` just built already matches the current models,
-     so we simply stamp it at `head` - no DDL needed.
-  2. Existing database created before Alembic was introduced (has
-     `scheduled_posts` but not the new state-machine columns): stamp at
-     the `0001` baseline, then upgrade to `head`, which adds the missing
-     columns via `ALTER TABLE ... ADD COLUMN` (SQLite-safe, additive only).
-  3. Existing database already tracked by Alembic: just upgrade to `head`.
-
-Never drops or rewrites existing tables/rows.
+Fresh schemas are stamped at head. Unstamped existing schemas are detected
+as 0001 (no claimed_at), 0002 (no content_plan_id), or 0003, then always
+upgraded to head. Already tracked databases also always upgrade to head.
+SQLite batch migrations may rebuild tables while preserving existing rows.
 """
 
 from pathlib import Path
@@ -55,6 +39,16 @@ def _upgrade_to_head(engine: Engine) -> None:
         command.upgrade(cfg, "head")
 
 
+def _detect_unstamped_revision(inspector) -> str:
+    columns = {c["name"] for c in inspector.get_columns("scheduled_posts")}
+    if "claimed_at" not in columns:
+        return "0001"
+    if "generated_reels" not in inspector.get_table_names():
+        return "0002"
+    reel_columns = {c["name"] for c in inspector.get_columns("generated_reels")}
+    return "0003" if "content_plan_id" in reel_columns else "0002"
+
+
 def run_migrations(engine: Engine) -> None:
     """Bring `engine`'s database up to date with the current models.
 
@@ -79,16 +73,8 @@ def run_migrations(engine: Engine) -> None:
         _stamp(engine, "head")
         return
 
-    existing_columns = {c["name"] for c in inspector.get_columns("scheduled_posts")}
-    if "claimed_at" in existing_columns:
-        # Table already has the new columns (e.g. created by create_all
-        # after this change) but was never stamped.
-        logger.info("Existing database already has current schema; stamping Alembic head")
-        _stamp(engine, "head")
-        return
-
-    # Existing, pre-Alembic database missing the new state-machine columns.
-    logger.info("Existing pre-Alembic database detected; stamping baseline and upgrading to head")
-    _stamp(engine, "0001")
+    revision = _detect_unstamped_revision(inspector)
+    logger.info(f"Unstamped database detected at {revision}; upgrading to head")
+    _stamp(engine, revision)
     _upgrade_to_head(engine)
     logger.info("Database migrated to head successfully; existing data preserved")

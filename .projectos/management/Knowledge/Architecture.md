@@ -25,7 +25,7 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
 
 | Area | File / class | Role | Label |
 |---|---|---|---|
-| Controller | `src/controllers/orchestrator.py` `BotOrchestrator` | Wires the services in `start()`: ContentSelector, `VideoGenerator.from_config()`, QualityChecker, `InstagramService.from_config()`, `LLMProvider.from_config()`, GeminiContentGenerator, ContentDownloader. Runs APScheduler `AsyncIOScheduler` jobs and starts Telegram polling. | **Verified** (`orchestrator.py:16-20`, `:56-59`, `:75-84`, `:96-103`) |
+| Controller | `src/controllers/orchestrator.py` `BotOrchestrator` | Wires the services in `start()`: ContentSelector, `VideoGenerator.from_config()`, QualityChecker, `InstagramService.from_config()`, `LLMProvider.from_config()`, GeminiContentGenerator, AssetProviderRegistry and `render_plan` (BOT-026). Runs APScheduler `AsyncIOScheduler` jobs and starts Telegram polling. | **Verified** (`orchestrator.py:16-20`, `:56-59`, `:75-84`, `:96-103`) |
 | Controller | `orchestrator.py` publish flow | Reads `aws.s3_bucket_name` / `aws.region`, uploads to S3 and presigns via `InstagramService.s3_upload_and_presign`, then publishes through the Graph API | **Verified** (`orchestrator.py:808-835`) |
 | Controller | `src/controllers/telegram_bot.py` `TelegramBot` | python-telegram-bot `Application`. Reads `telegram.bot_token` and `telegram.admin_users`. Admin list `[0]` allows all users. | **Verified** (`telegram_bot.py:16-17`, `:44-57`, `:808`) |
 | Service | `src/services/instagram.py` `InstagramService` | Graph API container/publish calls, S3 upload and presign (boto3), ffprobe duration | **Verified** (`instagram.py:43`, `:56-63`, `:69-110`) |
@@ -34,7 +34,7 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
 | Service | `src/services/pexels_downloader.py`, `src/services/content_downloader.py` | Pexels video and Pixabay downloads | **Verified** (`pexels_downloader.py:68`, `content_downloader.py:34-37`, `:120`) |
 | Processor | `src/processors/video_generator.py` `VideoGenerator` | Builds reels with `ffmpeg`/`ffprobe` via `subprocess`; `generate()` hardcodes `/usr/bin/ffmpeg`, other calls use bare names | **Verified** (`video_generator.py:14`, `:323-338`, `:491-507`) |
 | Processor | `src/processors/quality_checker.py` `QualityChecker` | Probes output with `ffprobe` (default duration window 10.0-15.0 s) | **Verified** (`quality_checker.py:25-33`, `:63-68`) |
-| Rendering | `src/rendering/quality_gate.py` `validate_reel` | Hard pass/fail quality gate using `ffprobe` and `ffmpeg -af ebur128=peak=true` (via `resolve_executable`): enforces 1080x1920, 30/1 fps, h264/aac, 10.0-15.0 s within +/-1/30 s of plan, -14.0 LUFS +/-1.5 (silence `-inf` fails per DEC-042), true peak <= -1.0 dBTP. Not yet wired into the pipeline. | **Verified** (`quality_gate.py`) |
+| Rendering | `src/rendering/quality_gate.py` `validate_reel` | Hard pass/fail quality gate using `ffprobe` and `ffmpeg -af ebur128=peak=true` (via `resolve_executable`): enforces 1080x1920, 30/1 fps, h264/aac, 10.0-15.0 s within +/-1/30 s of plan, -14.0 LUFS +/-1.5 (silence `-inf` fails per DEC-042), true peak <= -1.0 dBTP. Enforced by `render_plan` in the orchestrator ContentPlan pipeline (BOT-026). | **Verified** (`quality_gate.py`) |
 | Renderer (`renderer/`, BOT-022) | `renderer/src/Root.tsx`, `ReelComposition.tsx`, `src/lib/{timeline,motion,grades,captions}.ts` | Fresh Remotion 4.0.500 TypeScript composition `Reel` consuming `{plan, captions?, maxWordsPerLine?}`; local assets resolve via `--public-dir=<ASSET_ROOT>` and `staticFile(asset_path)` (URLs, absolute paths, and `..` segments are rejected). Outputs 1080x1920, 30 fps, H.264 (`yuv420p`) / AAC with exact `planFrameCount(plan)` frames, cover-fit framing, deterministic motion presets, transitions (`cut`/`fade`/`flash`), color grades, and safe-area overlays/captions. | **Verified** (`renderer/src/`) |
 | Processor | `src/processors/audio_processor.py` `AudioProcessor` | Music analysis with librosa/numpy (optional imports). Exported from the package, but no use outside it was found. | **Verified** (`audio_processor.py:15-20`, `src/processors/__init__.py:5`) |
 | Processor | `src/processors/content_selector.py` `ContentSelector` | Picks video, music and quote combinations from the DB repositories | **Verified** (`content_selector.py:10`, `:30`) |
@@ -50,7 +50,7 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
 - `get_session()` with no argument reuses one process-wide engine/sessionmaker, created lazily and thread-safely by `get_engine()`, which runs `init_db()` (create_all + migrations) once per process. `main.py` `setup_database()` initialises it at startup. **Verified** (BOT-008).
 - Models are in `src/database/models.py` (Video, Music, Quote, GeneratedReel, ScheduledPost, PublishedPost, PostMetrics, ContentCalendar, ScheduleConfig, Job, AgentLog). Repositories are in `src/database/repositories.py`. **Verified**
 - `config/config.yaml:155-156` declares `database.url` with the same value, but nothing in `src/` or `main.py` reads it. **Verified** by grep
-- Alembic is declared as a dependency (`requirements.txt:8`), but there is no `alembic.ini` and no migrations directory. The schema comes only from `create_all`. **Verified**
+- Alembic revision 0003 adds ContentPlan ID/JSON and nullable legacy video/music FKs. Unstamped databases are detected as 0001/0002/0003 and always upgraded after stamping; downgrade refuses NULL-FK reels. **Verified** (`src/database/migrations.py`, `alembic/versions/0003_content_plan_reels.py`, BOT-026)
 
 ### Tests
 
@@ -59,7 +59,7 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
 
 ### Note on legacy stock-media code
 
-The current code still contains Pexels and Pixabay sourcing (`src/services/pexels_downloader.py`, `src/services/content_downloader.py`), which the orchestrator instantiates (`orchestrator.py:84`). DEC-033 (below) excludes stock media from the new pipeline. This note describes the present code only; it does not set a direction.
+The current code still contains Pexels and Pixabay sourcing (`src/services/pexels_downloader.py`, `src/services/content_downloader.py`), which the orchestrator no longer instantiates (BOT-026); these modules remain until BOT-027. DEC-033 (below) excludes stock media from the new pipeline. This note describes the present code only; it does not set a direction.
 
 ## Verified facts: renderer direction and superseded branches
 

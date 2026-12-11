@@ -10,6 +10,7 @@ Handles:
 """
 
 import asyncio
+from time import perf_counter
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any, Tuple
 
@@ -34,8 +35,10 @@ from src.database.repositories import (
 from src.processors import ContentSelector, VideoGenerator, QualityChecker
 from src.services import InstagramService, LLMProvider
 from src.services.instagram import InstagramAuthError, sanitize_error_text
-from src.services.gemini_content_generator import GeminiContentGenerator
-from src.services.content_downloader import ContentDownloader
+from src.services.gemini_content_generator import GeminiContentGenerator, ContentPlanGenerationError
+from src.assets.protocol import AssetError
+from src.assets.registry import create_default_registry
+from src.rendering import render_plan, RenderError, QualityGateError
 
 logger = get_logger(__name__)
 
@@ -84,7 +87,9 @@ class BotOrchestrator:
         self.instagram = InstagramService.from_config()
         self.llm = LLMProvider.from_config()
         self.gemini_generator = GeminiContentGenerator()
-        self.content_downloader = ContentDownloader()
+        self.asset_registry = create_default_registry(
+            asset_root=asset_root(self.config), config=self.config
+        )
 
         # Read-only credential/permission validation - never publishes.
         await self._run_instagram_preflight()
@@ -309,6 +314,73 @@ class BotOrchestrator:
         finally:
             session.close()
 
+    def _select_music_track(self, plan) -> str:
+        root = asset_root(self.config)
+        music_dir = root / "music"
+        files = sorted(
+            (p for p in music_dir.glob("*") if p.is_file()
+             and p.suffix.lower() in {".mp3", ".m4a", ".aac", ".wav", ".flac"}),
+            key=lambda p: p.name,
+        )
+        if not files:
+            raise RenderError(f"No local music track found under {music_dir} (required by DEC-042)")
+        return files[plan.seed % len(files)].relative_to(root).as_posix()
+
+    async def _generate_plan_reel(self, index, count, theme) -> Optional[Dict]:
+        try:
+            root = asset_root(self.config)
+            plan = self.gemini_generator.generate_content_plan(theme=theme, asset_root=root)
+            assets = await asyncio.to_thread(self.asset_registry.acquire_for_plan, plan)
+            scenes = [
+                scene.model_copy(update={"asset_path": resolved.relative_path or str(resolved.path)})
+                for scene, resolved in zip(plan.scenes, assets, strict=True)
+            ]
+            plan = plan.model_copy(update={
+                "scenes": scenes, "music_path": self._select_music_track(plan),
+            })
+            started = perf_counter()
+            result = await asyncio.to_thread(render_plan, plan, config=self.config, asset_root=root)
+            render_time = perf_counter() - started
+            reel = GeneratedReelRepository(self.session).create(
+                video_id=None, music_id=None, quote_id=None,
+                content_plan_id=plan.plan_id, content_plan_json=plan.model_dump_json(),
+                output_path=result.video_path.as_posix(), caption=plan.caption,
+                status="pending", duration=plan.duration_sec,
+                file_size=result.video_path.stat().st_size, render_time=render_time,
+                quality_score=1.0,  # The renderer's hard quality gate passed.
+            )
+            self.session.commit()
+        except (ContentPlanGenerationError, AssetError, RenderError, QualityGateError) as exc:
+            self.session.rollback()
+            await self._notify_plan_error(index, count, exc)
+            return None
+        except Exception as exc:
+            self.session.rollback()
+            await self._notify_plan_error(index, count, exc)
+            return None
+
+        # Notification failure must not turn a successfully persisted reel into a failure.
+        if self.telegram_bot:
+            try:
+                await self.telegram_bot.send_reel_preview(reel.id, {
+                    "video_name": f"ContentPlan {plan.plan_id} ({len(plan.scenes)} scenes)",
+                    "music_name": Path(plan.music_path).name, "quote": plan.hook,
+                    "caption": plan.caption, "quality_score": reel.quality_score,
+                    "ai_generated": True, "content_plan_id": plan.plan_id,
+                })
+            except Exception as exc:
+                await self._notify_plan_error(index, count, exc)
+        return {"id": reel.id, "output_path": reel.output_path, "caption": plan.caption,
+                "content_plan_id": plan.plan_id, "hook": plan.hook, "payoff": None}
+
+    async def _notify_plan_error(self, index, count, exc) -> None:
+        logger.error(f"Error generating ContentPlan reel {index + 1}/{count}: {exc}")
+        if self.telegram_bot:
+            try:
+                await self.telegram_bot.send_notification(f"Error generating reel: {exc}", level="error")
+            except Exception as notification_error:
+                logger.error(f"Could not send generation error notification: {notification_error}")
+
     async def generate_content(self, count: int = 1, theme: Optional[str] = None) -> List[Dict]:
         """
         Generate N content reels.
@@ -331,77 +403,10 @@ class BotOrchestrator:
                 use_ai_prompt = self.gemini_generator.client is not None
 
                 if use_ai_prompt:
-                    logger.info(f"[{i+1}/{count}] Generating AI-powered content idea...")
-                    content_idea = self.gemini_generator.generate_content_idea(
-                        theme=theme,
-                        style="redpill_motivational"
-                    )
-                    logger.info(f"[{i+1}/{count}] AI prompt: {content_idea.prompt[:60]}...")
-
-                    # Use the AI-generated prompt as the quote
-                    ai_quote_text = content_idea.prompt
-                    ai_theme = content_idea.theme
-                    ai_caption = content_idea.caption
-
-                    # Download video and music if not in database
-                    logger.info(f"[{i+1}/{count}] Downloading video and music...")
-                    downloaded_content = self.content_downloader.download_content_for_idea(content_idea)
-
-                    if not downloaded_content["video_path"] or not downloaded_content["music_path"]:
-                        logger.error(f"[{i+1}/{count}] Failed to download required content")
-                        continue
-
-                    # Add downloaded content to database if not exists
-                    from src.database.models import Video, Music, Quote
-
-                    # Check/add video
-                    video_filename = downloaded_content["video_path"].name
-                    video_meta = downloaded_content.get("video_data", {})
-                    video_obj = self.session.query(Video).filter_by(filename=video_filename).first()
-                    if not video_obj:
-                        video_obj = Video(
-                            filename=video_filename,
-                            duration=30,
-                            resolution="1080x1920",
-                            tags=",".join(content_idea.video_search_terms),
-                            theme=ai_theme,
-                            source=video_meta.get("source", "youtube_auto"),
-                            url=video_meta.get("url")
-                        )
-                        self.session.add(video_obj)
-                        self.session.flush()
-                        logger.info(f"Added new video to database: {video_filename}")
-
-                    # Check/add music
-                    music_filename = downloaded_content["music_path"].name
-                    music_obj = self.session.query(Music).filter_by(filename=music_filename).first()
-                    if not music_obj:
-                        music_obj = Music(
-                            filename=music_filename,
-                            duration=30,
-                            bpm=150,
-                            energy_level="high",
-                            tags=",".join(content_idea.music_search_terms),
-                            source="youtube_auto"
-                        )
-                        self.session.add(music_obj)
-                        self.session.flush()
-                        logger.info(f"Added new music to database: {music_filename}")
-
-                    # Check/add quote
-                    quote_obj = self.session.query(Quote).filter_by(text=ai_quote_text).first()
-                    if not quote_obj:
-                        quote_obj = Quote(
-                            text=ai_quote_text,
-                            author="AI Generated",
-                            category=ai_theme,
-                            length=len(ai_quote_text)
-                        )
-                        self.session.add(quote_obj)
-                        self.session.flush()
-                        logger.info(f"Added new quote to database: {ai_quote_text[:50]}...")
-
-                    self.session.commit()
+                    result = await self._generate_plan_reel(i, count, theme)
+                    if result is not None:
+                        results.append(result)
+                    continue
 
                 else:
                     ai_quote_text = None
@@ -493,12 +498,6 @@ class BotOrchestrator:
                         "caption": caption,
                         "quality_score": generated_reel.quality_score
                     }
-                    if use_ai_prompt:
-                        preview_data["ai_generated"] = True
-                        preview_data["theme"] = ai_theme
-                        preview_data["music_search_terms"] = content_idea.music_search_terms
-                        preview_data["video_search_terms"] = content_idea.video_search_terms
-
                     await self.telegram_bot.send_reel_preview(
                         generated_reel.id,
                         preview_data
@@ -524,231 +523,12 @@ class BotOrchestrator:
         return results
 
     async def generate_two_part_content(self, count: int = 1, theme: Optional[str] = None) -> List[Dict]:
-        """
-        Generate N content reels with two-part quotes (hook + payoff).
-
-        Perfect for TikTok/Reels: eye-catching hook (4s) + powerful payoff
-        
-        Args:
-            count: Number of reels to generate
-            theme: Optional theme (motivation, philosophy, hustle)
-
-        Returns:
-            List of generated reel metadata
-        """
-        logger.info(f"Generating {count} two-part reels (theme: {theme})")
-
+        """Generate local ContentPlan reels, preserving the legacy caller's keys."""
         results = []
-        reel_repo = GeneratedReelRepository(self.session)
-
         for i in range(count):
-            try:
-                # Generate AI-powered two-part quote (with uniqueness check)
-                logger.info(f"[{i+1}/{count}] Generating AI-powered two-part quote...")
-                
-                from src.database.models import Quote
-                quote_data = None
-                
-                # Retry up to 3 times to get a unique quote
-                for attempt in range(3):
-                    candidate_data = self.gemini_generator.generate_two_part_quote()
-                    hook = candidate_data.get("hook", "")
-                    payoff = candidate_data.get("payoff", "")
-                    full_text = f"{hook} {payoff}"
-                    
-                    # Check if this quote text already exists in DB
-                    existing_quote = self.session.query(Quote).filter(Quote.text == full_text).first()
-                    
-                    if not existing_quote:
-                        quote_data = candidate_data
-                        break
-                    else:
-                        logger.warning(f"Generated duplicate quote, retrying... ({full_text[:30]}...)")
-                
-                if not quote_data:
-                    logger.warning(f"Could not generate unique quote after 3 attempts, using last one")
-                    quote_data = candidate_data
-
-                hook = quote_data.get("hook", "")
-                payoff = quote_data.get("payoff", "")
-                
-                logger.info(f"[{i+1}/{count}] Hook: {hook[:40]}...")
-                logger.info(f"[{i+1}/{count}] Payoff: {payoff[:40]}...")
-
-                # Generate AI content idea for video/music selection
-                logger.info(f"[{i+1}/{count}] Generating content idea for video/music...")
-                content_idea = self.gemini_generator.generate_content_idea(
-                    theme=theme,
-                    style="redpill_motivational"
-                )
-
-                # Generate engaging caption for the two-part quote
-                logger.info(f"[{i+1}/{count}] Generating caption for two-part quote...")
-                full_quote = f"{hook} {payoff}"
-                caption = self.llm.generate(
-                    quote=full_quote,
-                    theme=content_idea.theme or theme or "motivation",
-                    music_energy="high"
-                )
-
-                # Download video and music (with uniqueness check)
-                logger.info(f"[{i+1}/{count}] Downloading video and music...")
-                
-                # Fetch existing video URLs to ensure uniqueness
-                from src.database.models import Video
-                existing_urls = set()
-                try:
-                    # Get all non-null URLs from video table
-                    urls = self.session.query(Video.url).filter(Video.url.isnot(None)).all()
-                    existing_urls = {u[0] for u in urls if u[0]}
-                except Exception as e:
-                    logger.warning(f"Failed to fetch existing video URLs: {e}")
-                
-                downloaded_content = self.content_downloader.download_content_for_idea(
-                    content_idea,
-                    excluded_urls=existing_urls
-                )
-
-                if not downloaded_content["video_path"] or not downloaded_content["music_path"]:
-                    logger.error(f"[{i+1}/{count}] Failed to download required content")
-                    continue
-
-                # Add downloaded content to database if not exists
-                from src.database.models import Video, Music, Quote
-
-                # Check/add video
-                video_filename = downloaded_content["video_path"].name
-                video_meta = downloaded_content.get("video_data", {})
-                video_obj = self.session.query(Video).filter_by(filename=video_filename).first()
-                if not video_obj:
-                    video_obj = Video(
-                        filename=video_filename,
-                        duration=30,
-                        resolution="1080x1920",
-                        tags=",".join(content_idea.video_search_terms),
-                        theme=content_idea.theme,
-                        source=video_meta.get("source", "youtube_auto"),
-                        url=video_meta.get("url")
-                    )
-                    self.session.add(video_obj)
-                    self.session.flush()
-                    logger.info(f"Added new video to database: {video_filename}")
-
-                # Check/add music
-                music_filename = downloaded_content["music_path"].name
-                music_obj = self.session.query(Music).filter_by(filename=music_filename).first()
-                if not music_obj:
-                    music_obj = Music(
-                        filename=music_filename,
-                        duration=30,
-                        bpm=150,
-                        energy_level="high",
-                        tags=",".join(content_idea.music_search_terms),
-                        source="youtube_auto"
-                    )
-                    self.session.add(music_obj)
-                    self.session.flush()
-                    logger.info(f"Added new music to database: {music_filename}")
-
-                # Generate two-part video
-                logger.debug(f"[{i+1}/{count}] Generating two-part video...")
-                assets = asset_root(self.config)
-                result = self.video_generator.generate_two_part(
-                    video_path=assets / "videos" / video_obj.filename,
-                    music_path=assets / "music" / music_obj.filename,
-                    hook=hook,
-                    payoff=payoff,
-                    caption=caption
-                )
-
-                # Check quality
-                quality_result = self.quality_checker.check_integrity(result["output_path"])
-                quality_score = quality_result["quality_score"]
-                is_ok = quality_score >= self.config.get("content.generation.quality_threshold", 0.75)
-
-                if not is_ok:
-                    logger.warning(f"Generated video failed quality check (score: {quality_score:.2f})")
-                    continue
-
-                # Create Quote record with merged hook+payoff text
-                logger.debug(f"[{i+1}/{count}] Creating quote record...")
-                from src.database.models import Quote
-                merged_quote_text = f"{hook} {payoff}"
-                quote_obj = self.session.query(Quote).filter(Quote.text == merged_quote_text).first()
-                if not quote_obj:
-                    quote_obj = Quote(
-                        text=merged_quote_text,
-                        category="two_part_reel",
-                        length=len(merged_quote_text)
-                    )
-                    self.session.add(quote_obj)
-                    self.session.flush()
-                    logger.debug(f"Created new quote record: {quote_obj.id}")
-                else:
-                    logger.debug(f"Using existing quote record: {quote_obj.id}")
-
-                # Save to database
-                logger.debug(f"[{i+1}/{count}] Saving reel to database...")
-                generated_reel = reel_repo.create(
-                    video_id=video_obj.id,
-                    music_id=music_obj.id,
-                    quote_id=quote_obj.id,
-                    output_path=str(result["output_path"]),
-                    caption=caption,
-                    duration=result["duration"],
-                    file_size=result["file_size"],
-                    quality_score=quality_score
-                )
-
-                # Update usage counts for all content
-                video_obj.usage_count = (video_obj.usage_count or 0) + 1
-                video_obj.last_used_at = datetime.utcnow()
-
-                music_obj.usage_count = (music_obj.usage_count or 0) + 1
-                music_obj.last_used_at = datetime.utcnow()
-
-                quote_obj.usage_count = (quote_obj.usage_count or 0) + 1
-                quote_obj.last_used_at = datetime.utcnow()
-
-                self.session.commit()
-
-                logger.info(f"[{i+1}/{count}] Two-part reel #{generated_reel.id} generated successfully")
-
-                # Send preview to Telegram
-                if self.telegram_bot:
-                    preview_data = {
-                        "video_name": video_obj.filename,
-                        "music_name": music_obj.filename,
-                        "hook": hook,
-                        "payoff": payoff,
-                        "caption": caption,
-                        "quality_score": generated_reel.quality_score,
-                        "is_two_part": True
-                    }
-                    await self.telegram_bot.send_reel_preview(
-                        generated_reel.id,
-                        preview_data
-                    )
-
-                results.append(
-                    {
-                        "id": generated_reel.id,
-                        "output_path": str(result["output_path"]),
-                        "caption": caption,
-                        "hook": hook,
-                        "payoff": payoff
-                    }
-                )
-
-            except Exception as e:
-                logger.error(f"Error generating two-part reel {i+1}: {e}")
-                if self.telegram_bot:
-                    await self.telegram_bot.send_notification(
-                        f"Error generating two-part reel: {e}",
-                        level="error"
-                    )
-
-        logger.info(f"Generated {len(results)} two-part reels successfully")
+            result = await self._generate_plan_reel(i, count, theme)
+            if result is not None:
+                results.append(result)
         return results
 
     async def schedule_reel(self, reel_id: int) -> Tuple[bool, str]:

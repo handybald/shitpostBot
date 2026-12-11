@@ -81,8 +81,11 @@ class GeneratedReel(Base):
     __tablename__ = "generated_reels"
 
     id = Column(Integer, primary_key=True)
-    video_id = Column(Integer, ForeignKey("videos.id"), nullable=False)
-    music_id = Column(Integer, ForeignKey("music.id"), nullable=False)
+    # Legacy stock FKs; None for ContentPlan reels.
+    video_id = Column(Integer, ForeignKey("videos.id"), nullable=True)
+    music_id = Column(Integer, ForeignKey("music.id"), nullable=True)
+    content_plan_id = Column(String(128), nullable=True)
+    content_plan_json = Column(Text, nullable=True)
     quote_id = Column(Integer, ForeignKey("quotes.id"), nullable=True)  # Nullable for two-part quotes
 
     output_path = Column(String(500), nullable=False)  # local file path

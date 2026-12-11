@@ -9,6 +9,7 @@ Handles:
 """
 
 import asyncio
+import json
 from datetime import datetime
 from typing import Optional, Dict, Any
 from pathlib import Path
@@ -330,6 +331,35 @@ Use buttons below commands for quick actions.
             logger.error(f"Post now error: {e}")
             await update.message.reply_text(f"❌ Error: {str(e)}")
 
+    @staticmethod
+    def _fmt_quality(score) -> str:
+        return f"{score:.2f}" if score is not None else "N/A"
+
+    @staticmethod
+    def _reel_content_lines(reel, quote_len: Optional[int]) -> str:
+        def excerpt(value):
+            return value[:quote_len] + "..." if quote_len is not None else value
+
+        if reel.video or reel.music or reel.quote:
+            video = reel.video.filename if reel.video else "N/A"
+            music = reel.music.filename if reel.music else "N/A"
+            quote = excerpt(reel.quote.text) if reel.quote else "N/A"
+            return f"📹 Video: `{video}`\n🎵 Music: `{music}`\n💬 Quote: {quote}"
+        if reel.content_plan_json:
+            try:
+                plan = json.loads(reel.content_plan_json)
+                if isinstance(plan, dict):
+                    scenes = plan.get("scenes", [])
+                    return (
+                        f"🧩 Plan: `{plan.get('plan_id', reel.content_plan_id)}`\n"
+                        f"🎞️ Scenes: {len(scenes)} · ⏱️ {plan.get('duration_sec', 'N/A')}s"
+                        f" · 🌐 {plan.get('language', 'N/A')}\n"
+                        f"🎣 Hook: {excerpt(str(plan.get('hook', 'N/A')))}"
+                    )
+            except (ValueError, TypeError):
+                pass
+        return "Content details unavailable"
+
     async def queue(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /queue command."""
         if not await self._check_admin(update, context):
@@ -348,10 +378,8 @@ Use buttons below commands for quick actions.
             queue_msg = "*📋 Pending Reels*\n\n"
             for i, reel in enumerate(pending, 1):
                 queue_msg += f"{i}. ID: `{reel.id}`\n"
-                queue_msg += f"   Video: {reel.video.filename}\n"
-                queue_msg += f"   Music: {reel.music.filename}\n"
-                queue_msg += f"   Quote: {reel.quote.text[:40]}...\n"
-                queue_msg += f"   Quality: {reel.quality_score:.2f}\n\n"
+                queue_msg += self._reel_content_lines(reel, 40) + "\n"
+                queue_msg += f"   Quality: {self._fmt_quality(reel.quality_score)}\n\n"
 
             await update.message.reply_text(queue_msg, parse_mode=ParseMode.MARKDOWN)
 
@@ -389,11 +417,9 @@ Use buttons below commands for quick actions.
                         preview_caption = f"""
 🎬 *Reel #{reel_id}*
 
-📹 Video: `{reel.video.filename}`
-🎵 Music: `{reel.music.filename}`
-💬 Quote: {reel.quote.text[:60]}...
+{self._reel_content_lines(reel, 60)}
 ✍️ Caption: {reel.caption}
-⭐ Quality: {reel.quality_score:.2f}
+⭐ Quality: {self._fmt_quality(reel.quality_score)}
 Status: {reel.status}
                         """
 
@@ -709,11 +735,9 @@ Data updates as you get engagement on Instagram
                     preview_caption = f"""
 📹 *Scheduled Reel #{reel_id}*
 
-📹 Video: `{reel.video.filename}`
-🎵 Music: `{reel.music.filename}`
-💬 Quote: {reel.quote.text[:60]}...
+{self._reel_content_lines(reel, 60)}
 ✍️ Caption: {reel.caption}
-⭐ Quality: {reel.quality_score:.2f}
+⭐ Quality: {self._fmt_quality(reel.quality_score)}
                     """
                     await update.message.reply_video(
                         video=video_file,
@@ -833,11 +857,9 @@ Data updates as you get engagement on Instagram
                     preview_caption = f"""
 🎬 *Reel Preview*
 
-📹 Video: `{reel.video.filename}`
-🎵 Music: `{reel.music.filename}`
-💬 Quote: {reel.quote.text}
+{self._reel_content_lines(reel, None)}
 ✍️ Caption: {reel.caption}
-⭐ Quality: {reel.quality_score:.2f}
+⭐ Quality: {self._fmt_quality(reel.quality_score)}
                     """
 
                     # Create action buttons
@@ -872,11 +894,9 @@ Data updates as you get engagement on Instagram
                 preview_text = f"""
 🎬 *Reel Preview*
 
-📹 Video: `{reel.video.filename}`
-🎵 Music: `{reel.music.filename}`
-💬 Quote: {reel.quote.text}
+{self._reel_content_lines(reel, None)}
 ✍️ Caption: {reel.caption}
-⭐ Quality: {reel.quality_score:.2f}
+⭐ Quality: {self._fmt_quality(reel.quality_score)}
 
 ⚠️ Video file not found: {video_path}
                 """
