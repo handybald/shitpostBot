@@ -127,3 +127,37 @@ Video assets shorter than their scene are not looped. Callers must supply clips 
 - Staging files live inside `OUTPUT_ROOT` as `.tmp_<plan_id>_<token>.*` so atomic promotion stays on one filesystem, and are unlinked on any error.
 - Post-render FFmpeg mastering copies video losslessly (`-c:v copy`) and runs two-pass EBU R128 `loudnorm` to `-14.0 LUFS` / `-1.0 dBTP` (AAC 192k, 48 kHz).
 - Outputs promote atomically via `os.replace` to `<OUTPUT_ROOT>/<plan_id>.mp4` and deterministic `<OUTPUT_ROOT>/<plan_id>.render.json` only after `validate_reel` passes.
+
+## `--render-local` (BOT-028)
+
+Isolated CLI mode (`src/rendering/local_runner.py`) that renders hard-quality-gated MP4 reels locally without touching SQLite, Telegram, S3, Instagram, or APScheduler (DEC-044).
+
+### Command forms
+
+```bash
+# Render existing plan JSON files (supports globs and custom manifest path)
+python main.py --render-local --plans plans/*.json [--manifest PATH] [--asset-provider NAME]
+
+# Generate N plans with Gemini and render them locally
+python main.py --render-local --count N [--theme THEME] [--language en|tr] [--manifest PATH] [--asset-provider NAME]
+```
+
+- `--count` mode calls `GeminiContentGenerator` and therefore requires `GEMINI_API_KEY`; asset generation and rendering stay local, and each generated plan is saved to `<OUTPUT_ROOT>/plans/<plan_id>.json` so failed batches can be resumed with `--plans`.
+- `--plans` mode runs completely offline against local files and providers.
+
+### Music requirement (DEC-042)
+
+- Every rendered plan requires a local background music track so outputs strictly pass `-14.0 LUFS +/-1.5` and true peak `<= -1.0 dBTP`.
+- If `plan.music_path` is `null`, the runner picks a track deterministically (`plan.seed % len(tracks)`) from `<ASSET_ROOT>/music/` (`.mp3`, `.m4a`, `.aac`, `.wav`, `.ogg`, sorted by filename). If no tracks exist, that plan fails without invoking the renderer.
+
+### Resumable batch manifest
+
+- Default path: `<OUTPUT_ROOT>/render-local-manifest.json` (override with `--manifest`).
+- Schema (`schema_version: 1`): `{"schema_version": 1, "plans": {"<plan_id>": {"status": "succeeded|failed", "plan_path": ..., "plan_sha256": ..., "output_path": ..., "metadata_path": ..., "error": ..., "attempts": N}}}`.
+- Written atomically after every plan. A plan is skipped on re-run only when `status == "succeeded"`, `plan_sha256` matches the current plan JSON, and `output_path` exists as a file; otherwise it is re-rendered and `attempts` is incremented. A corrupt manifest fails immediately without being overwritten.
+
+### Exit codes
+
+- `0`: all plans succeeded or were skipped.
+- `1`: one or more plans failed (asset error, missing music, render error, T9 quality-gate failure, or plan generation failure); failed plans never report an `.mp4` path.
+- `2`: CLI usage error or pre-flight input error (invalid/unreadable plan JSON, duplicate `plan_id`, unknown `--asset-provider`, invalid `--theme`, or corrupt manifest).
