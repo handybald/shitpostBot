@@ -129,7 +129,7 @@ class PerformanceAnalyzer:
                 if not post.reel or post.published_at < cutoff:
                     continue
 
-                theme = post.reel.video.theme or "unknown"
+                theme = (post.reel.video.theme or "unknown") if post.reel.video else "unknown"
 
                 if theme not in theme_data:
                     theme_data[theme] = {
@@ -258,7 +258,7 @@ class PerformanceAnalyzer:
                     scored.append({
                         "id": post.id,
                         "caption": post.caption[:60],
-                        "theme": post.reel.video.theme if post.reel else "unknown",
+                        "theme": post.reel.video.theme if post.reel and post.reel.video else "unknown",
                         "total_engagement": total_engagement,
                         "avg_engagement_rate": avg_engagement,
                         "published_at": post.published_at.isoformat() if post.published_at else None
