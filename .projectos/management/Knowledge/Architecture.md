@@ -31,7 +31,6 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
 | Service | `src/services/instagram.py` `InstagramService` | Graph API container/publish calls, S3 upload and presign (boto3), ffprobe duration | **Verified** (`instagram.py:43`, `:56-63`, `:69-110`) |
 | Service | `src/services/llm_provider.py` | `CaptionGenerator` implementations: OpenAI, Gemini, Anthropic, Template. `LLMProvider.from_config` picks one by `llm.provider` and uses a Template fallback. | **Verified** (`llm_provider.py:27`, `:41`, `:120`, `:196`, `:268`, `:374-508`) |
 | Service | `src/services/gemini_content_generator.py` `GeminiContentGenerator` | Gemini (`google.genai`) content suggestions | **Verified** (`gemini_content_generator.py:51`, `:93-103`) |
-| Service | `src/services/pexels_downloader.py`, `src/services/content_downloader.py` | Pexels video and Pixabay downloads | **Verified** (`pexels_downloader.py:68`, `content_downloader.py:34-37`, `:120`) |
 | Processor | `src/processors/video_generator.py` `VideoGenerator` | Builds reels with `ffmpeg`/`ffprobe` via `subprocess`; `generate()` hardcodes `/usr/bin/ffmpeg`, other calls use bare names | **Verified** (`video_generator.py:14`, `:323-338`, `:491-507`) |
 | Processor | `src/processors/quality_checker.py` `QualityChecker` | Probes output with `ffprobe` (default duration window 10.0-15.0 s) | **Verified** (`quality_checker.py:25-33`, `:63-68`) |
 | Rendering | `src/rendering/quality_gate.py` `validate_reel` | Hard pass/fail quality gate using `ffprobe` and `ffmpeg -af ebur128=peak=true` (via `resolve_executable`): enforces 1080x1920, 30/1 fps, h264/aac, 10.0-15.0 s within +/-1/30 s of plan, -14.0 LUFS +/-1.5 (silence `-inf` fails per DEC-042), true peak <= -1.0 dBTP. Enforced by `render_plan` in the orchestrator ContentPlan pipeline (BOT-026). | **Verified** (`quality_gate.py`) |
@@ -59,7 +58,7 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
 
 ### Note on legacy stock-media code
 
-The current code still contains Pexels and Pixabay sourcing (`src/services/pexels_downloader.py`, `src/services/content_downloader.py`), which the orchestrator no longer instantiates (BOT-026); these modules remain until BOT-027. DEC-033 (below) excludes stock media from the new pipeline. This note describes the present code only; it does not set a direction.
+BOT-027 deleted `src/services/content_downloader.py` and `src/services/pexels_downloader.py` per DEC-033. `tests/unit/test_no_stock_downloaders.py` guards against stock-downloader imports, source references, and runtime module loading. **Verified** (BOT-027).
 
 ## Verified facts: renderer direction and superseded branches
 

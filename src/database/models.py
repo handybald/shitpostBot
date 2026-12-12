@@ -17,7 +17,7 @@ class Video(Base):
 
     id = Column(Integer, primary_key=True)
     filename = Column(String(255), unique=True, nullable=False)
-    source = Column(String(50))  # pexels, pixabay, local
+    source = Column(String(50))  # local
     url = Column(String(500))
     duration = Column(Float)  # seconds
     resolution = Column(String(50))  # e.g., "1080x1920"
