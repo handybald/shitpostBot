@@ -101,8 +101,6 @@ Telegram commands for scheduler health: `/scheduler_status`, `/retry_failed <sch
 | `src/services/llm_provider.py` | Gemini, OpenAI and Anthropic captions |
 | `src/services/gemini_content_generator.py` | Gemini content ideas and quotes |
 | `src/services/instagram.py` | Instagram publishing, metrics and S3 upload via `s3_upload_and_presign` |
-| `src/services/content_downloader.py` | Content downloads |
-| `src/services/pexels_downloader.py` | Pexels video downloads |
 | `src/controllers/orchestrator.py` | Generation, scheduling, publishing and metrics jobs |
 | `src/controllers/telegram_bot.py` | Telegram commands and approval workflow |
 | `src/analytics/performance_analyzer.py` | Engagement analysis and `calculate_recommended_weights` |
