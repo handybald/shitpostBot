@@ -4,18 +4,18 @@ id: BOT-023
 title: Implement hard ffprobe and EBU R128 loudness quality gate for rendered reels
 project: shitpost-bot
 type: feature
-status: backlog
+status: done
 priority: high
 risk: low
 assigned_role: developer
 dependencies:
 - BOT-018
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:21:25Z'
-branch: null
-run_id: null
+updated_at: '2026-12-05T13:41:13Z'
+branch: feature/BOT-023-implement-hard-ffprobe-and-ebu-r128
+run_id: RUN-0059
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -72,7 +72,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0059` (tested) — **completed** at 2026-12-05T13:40:53+00:00.
+
+- plan (claude): success — Plan: add src/rendering/quality_gate.py (a hard ffprobe + EBU R128 pass/fail gate), change QualityChecker's default duration to 10–15 s, and add mocked unit tests in tests/unit/test_quality_gate.py.
+- implementation (antigravity): success — Implemented the hard ffprobe and EBU R128 loudness quality gate in src/rendering/quality_gate.py, aligned QualityChecker default duration bounds to 10.0-15.0 s, added mocked unit tests in tests/unit/test_quality_gate.py, and updated Architecture.md and Integrations.md.
+- acceptance (claude): review_approved — BOT-023 meets all four acceptance criteria. src/rendering/quality_gate.py adds a hard pass/fail gate: ffprobe plus ffmpeg `ebur128=peak=true`, both resolved through resolve_executable. QualityChecker now defaults to 10.0–15.0 s. I ran the new unit tests (35 passed) and the full suite (191 passed) wi
+- evaluation (claude): review_approved — I'm approving BOT-023. The diff adds src/rendering/quality_gate.py, a hard pass/fail gate. It checks file existence and size, 1080x1920, exactly 30/1 fps, h264 video, aac audio, a 10.0–15.0 s duration within ±1/30 s of the plan, integrated loudness in [-15.5, -12.5] LUFS and true peak <= -1.0 dBTP. 
+- Branch: `feature/BOT-023-implement-hard-ffprobe-and-ebu-r128`
+- Agent calls: 4; repair iterations: 0; review rejections: 0
 
 # Definition of Done
 

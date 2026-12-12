@@ -4,18 +4,18 @@ id: BOT-027
 title: Remove legacy stock-footage downloaders and stock API references (DEC-033)
 project: shitpost-bot
 type: chore
-status: backlog
+status: done
 priority: medium
 risk: low
 assigned_role: developer
 dependencies:
 - BOT-026
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:19:43Z'
-branch: null
-run_id: null
+updated_at: '2026-12-12T20:10:25Z'
+branch: chore/BOT-027-remove-legacy-stock-footage-downloaders
+run_id: RUN-0088
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -68,7 +68,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0088` (tested) — **completed** at 2026-12-12T20:09:32+00:00.
+
+- plan (antigravity): success — Plan to delete legacy stock-footage downloaders, remove remaining stock API references in src/database/models.py and README.md, update Knowledge docs, and add an import-graph regression test.
+- implementation (codex): success — Removed legacy stock downloaders and references; added regression checks. All 524 tests pass.
+- acceptance (codex): review_approved — BOT-027 meets all four acceptance criteria. No blocking findings.
+- evaluation (antigravity): review_approved — Approved BOT-027: legacy stock-footage downloaders and stock API references are removed per DEC-033, the new import-graph regression test is thorough and stdlib-only, Knowledge docs are minimally updated, and all Project OS deterministic verification checks pass.
+- Branch: `chore/BOT-027-remove-legacy-stock-footage-downloaders`
+- Agent calls: 4; repair iterations: 0; review rejections: 0
 
 # Definition of Done
 

@@ -4,17 +4,17 @@ id: BOT-006
 title: Fail fast when a required ${ENV_VAR} in config.yaml is unset
 project: shitpost-bot
 type: bug
-status: blocked
+status: done
 priority: medium
 risk: medium
 assigned_role: developer
 dependencies: []
 created_at: '2026-12-01T23:15:22Z'
-updated_at: '2026-12-03T00:10:54Z'
+updated_at: '2026-12-03T23:51:26Z'
 branch: fix/BOT-006-fail-fast-when-a-required-env-var-in
 run_id: RUN-0038
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -65,11 +65,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-Run `RUN-0038` (tested) — **blocked: developer: no authorized provider (antigravity, claude, codex) is available with create, edit, read, shell, structured_output in write mode. Recovery: choose a capable provider for this run (`pos resume RUN-0038 --from implementation --provider developer=<provider>`)** at 2026-12-03T00:10:54+00:00.
+Run `RUN-0038` (tested) — **completed** at 2026-12-03T23:51:25+00:00.
 
 - plan (claude): success — Make substitute_env_vars resolve unset ${VAR} (no default) to None, warn with the variable name, and add pytest coverage for set/unset/defaulted cases.
+- implementation (codex): success — Implemented missing environment variable handling and regression tests for BOT-006.
+- acceptance (claude): review_approved — BOT-006 meets every acceptance criterion. When a ${VAR} has no default and the variable is unset, it now resolves to None instead of the literal placeholder, and ${VAR:default} still falls back to the default. One warning per load names the missing variables. `python -m pytest -q` passed: 16 tests. 
+- evaluation (claude): review_approved — BOT-006 is approved. When a ${VAR} placeholder has no default and VAR is unset, the value now resolves to None instead of the literal '${VAR}' text, so the existing `if not ...` checks in TelegramBot can fire. ${VAR:default} still falls back to its default. The new tests cover set, unset and default
 - Branch: `fix/BOT-006-fail-fast-when-a-required-env-var-in`
-- Agent calls: 1; repair iterations: 0; review rejections: 0
+- Agent calls: 6; repair iterations: 0; review rejections: 0
 
 # Definition of Done
 

@@ -5,18 +5,18 @@ title: Refactor GeminiContentGenerator to emit validated ContentPlan without sto
   fallback
 project: shitpost-bot
 type: refactor
-status: backlog
+status: done
 priority: high
 risk: medium
 assigned_role: developer
 dependencies:
 - BOT-019
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:19:43Z'
-branch: null
-run_id: null
+updated_at: '2026-12-06T20:48:07Z'
+branch: refactor/BOT-025-refactor-geminicontentgenerator-to-emit
+run_id: RUN-0072
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -70,7 +70,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0072` (tested) — **completed** at 2026-12-06T20:46:04+00:00.
+
+- plan (antigravity): success — Plan BOT-025 refactor of GeminiContentGenerator to emit validated bilingual ContentPlan with bounded retries, zero stock fallback, hardened network blocking in conftest.py, and unit tests.
+- implementation (antigravity): success — Refactored GeminiContentGenerator to emit validated bilingual ContentPlan JSON with bounded retries and no stock fallback, hardened conftest.py no_real_network to block urllib/http.client/httpx alongside requests, and added offline unit tests in tests/unit/test_gemini_content_plan.py.
+- acceptance (claude): review_approved — BOT-025 meets all five acceptance criteria. No `video_search_terms` remain in gemini_content_generator.py. The new tests pass (45 passed), and so does the full suite (387 passed). Invalid LLM output is retried up to max_retries and then raises ContentPlanGenerationError, with no stock fallback. no_r
+- evaluation (antigravity): review_approved — Approved BOT-025: GeminiContentGenerator is cleanly refactored to emit validated bilingual ContentPlan JSON with bounded retries and no stock fallback, conftest.py no_real_network blocks requests/urllib/http.client/httpx, all 5 acceptance criteria are verified, and deterministic verification (includ
+- Branch: `refactor/BOT-025-refactor-geminicontentgenerator-to-emit`
+- Agent calls: 4; repair iterations: 0; review rejections: 0
 
 # Definition of Done
 

@@ -4,7 +4,7 @@ id: BOT-021
 title: Implement MFluxImageProvider for local Apple-Silicon image generation (DEC-037)
 project: shitpost-bot
 type: feature
-status: backlog
+status: done
 priority: high
 risk: low
 assigned_role: developer
@@ -12,12 +12,23 @@ dependencies:
 - BOT-018
 - BOT-020
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:23:03Z'
-branch: null
-run_id: null
+updated_at: '2026-12-06T15:55:36Z'
+branch: feature/BOT-021-implement-mfluximageprovider-for-local
+run_id: RUN-0076
 milestone: null
-integration: null
-revisions: []
+integration: merged
+revisions:
+- n: 1
+  run: RUN-0076
+  of: RUN-0069
+  feedback: 'Merge gate failed on a flaky test: tests/unit/test_mflux_provider.py::test_timeout_and_bad_outputs
+    uses timeout_sec=0.2 for EVERY case (line 374), so under load the fake-mflux process
+    for the corrupt-PNG case times out before writing and raises MFluxExecutionError
+    instead of AssetValidationError. Use the short timeout (e.g. 0.5s with time.sleep(5)
+    in the fake) only for the timeout case and a generous one (e.g. 30s) for the bad-output
+    cases. Change only the test; run the full test suite twice to confirm it is stable.'
+  by: local:ratatosk
+  at: '2026-12-06T13:20:09+00:00'
 providers: {}
 path_grants: []
 ---
@@ -72,7 +83,11 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0076` (revision) — **completed** at 2026-12-06T15:55:12+00:00.
+
+- implementation (codex): success — Corrected the flaky test timeout; both full-suite runs passed all 400 tests.
+- Branch: `feature/BOT-021-implement-mfluximageprovider-for-local`
+- Agent calls: 1; repair iterations: 0; review rejections: 0
 
 # Definition of Done
 

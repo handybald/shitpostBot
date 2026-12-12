@@ -26,7 +26,78 @@ verification:
   - '*.txt'
   - docs/*
   - LICENSE*
-  components: []
+  components:
+  - name: py312
+    path: .
+    triggers: []
+    prepare:
+    - - python3.12
+      - -m
+      - venv
+      - .venv
+    - - .venv/bin/python
+      - -m
+      - pip
+      - install
+      - -q
+      - '--only-binary=:all:'
+      - -r
+      - requirements.txt
+      - pytest
+    - - .venv/bin/python
+      - -m
+      - pip
+      - check
+    lint:
+    - - bash
+      - -n
+      - install.sh
+    typecheck: []
+    test:
+    - - .venv/bin/python
+      - -m
+      - pytest
+      - -q
+    - - .venv/bin/python
+      - -m
+      - compileall
+      - -q
+      - src
+      - main.py
+    artifacts: []
+    network: prepare
+    timeout_seconds: 1200
+    allow_lifecycle_scripts: false
+    allow_non_registry_dependencies: false
+  - name: renderer
+    path: renderer
+    triggers: []
+    prepare:
+    - - npm
+      - ci
+      - --ignore-scripts
+      - --no-audit
+      - --no-fund
+    - - node
+      - node_modules/.bin/remotion
+      - browser
+      - ensure
+    lint: []
+    typecheck:
+    - - npm
+      - run
+      - typecheck
+    test:
+    - - npm
+      - test
+    - - npm
+      - run
+      - render:smoke
+    artifacts: []
+    network: prepare
+    timeout_seconds: 900
+    allow_lifecycle_scripts: false
+    allow_non_registry_dependencies: false
 approval:
   product_decisions: true
   major_architecture_changes: true
@@ -37,7 +108,7 @@ approval:
 telegram:
   enabled: true
   allow_remote_execution: true
-  allow_remote_merge: false
+  allow_remote_merge: true
 management:
   checkpoint_commits: false
 autopilot:

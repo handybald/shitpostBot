@@ -4,18 +4,18 @@ id: BOT-019
 title: Implement ContentPlan and Scene Pydantic v2 models with JSON Schema export
 project: shitpost-bot
 type: feature
-status: backlog
+status: done
 priority: high
 risk: low
 assigned_role: developer
 dependencies:
 - BOT-018
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:19:43Z'
-branch: null
-run_id: null
+updated_at: '2026-12-05T13:28:25Z'
+branch: feature/BOT-019-implement-contentplan-and-scene-pydantic
+run_id: RUN-0057
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -69,7 +69,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0057` (tested) — **completed** at 2026-12-05T13:28:25+00:00.
+
+- plan (antigravity): success — Planned Pydantic v2 ContentPlan/Scene models with timeline invariants, asset_root path-containment checks, deterministic Draft 2020-12 JSON Schema export, and unit tests.
+- implementation (antigravity): success — Implemented Pydantic v2 ContentPlan and Scene models with timeline invariants and asset_root path-containment checks, exported Draft 2020-12 JSON Schema to renderer/schema/content_plan.schema.json, pinned pydantic>=2.7,<3 in requirements.txt, and added 90 passing unit tests.
+- acceptance (claude): review_approved — BOT-019 meets all five acceptance criteria. pydantic>=2.7,<3 is pinned. The ContentPlan and Scene models enforce the language, duration, scene-count, timeline and path-containment rules. The checked-in JSON Schema matches the generated output byte for byte, and `pytest -q tests` passes (236 tests). 
+- evaluation (antigravity): review_approved — Approved BOT-019: ContentPlan and Scene Pydantic v2 models, timeline invariants, asset_root path-containment checks, deterministic Draft 2020-12 JSON Schema export, and unit tests meet all five acceptance criteria and pass all deterministic Project OS verification checks. Two non-blocking medium har
+- Branch: `feature/BOT-019-implement-contentplan-and-scene-pydantic`
+- Agent calls: 4; repair iterations: 0; review rejections: 0
 
 # Definition of Done
 

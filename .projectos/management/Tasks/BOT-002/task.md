@@ -4,17 +4,17 @@ id: BOT-002
 title: Enforce admin authorization on Telegram inline-button callbacks
 project: shitpost-bot
 type: bug
-status: blocked
+status: done
 priority: high
 risk: low
 assigned_role: developer
 dependencies: []
 created_at: '2026-12-01T23:15:22Z'
-updated_at: '2026-12-03T00:07:26Z'
+updated_at: '2026-12-05T12:54:10Z'
 branch: fix/BOT-002-enforce-admin-authorization-on-telegram
 run_id: RUN-0035
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -67,11 +67,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-Run `RUN-0035` (tested) — **blocked: developer: no authorized provider (antigravity, claude, codex) is available with create, edit, read, shell, structured_output in write mode. Recovery: choose a capable provider for this run (`pos resume RUN-0035 --from implementation --provider developer=<provider>`)** at 2026-12-03T00:07:26+00:00.
+Run `RUN-0035` (tested) — **completed** at 2026-12-05T12:47:02+00:00.
 
 - plan (claude): success — Add an admin guard for callback queries (approve, reject, preview) in telegram_bot.py, plus 4 fake-object tests. The worktree has been re-cut onto 8635b0b, as decided in DEC-053.
+- implementation (codex): success — Implemented callback admin authorization and four regression tests. Test execution requires the configured verification environment.
+- acceptance (codex): review_approved — BOT-002 meets the acceptance criteria. All three callbacks authorize before acting, and the regression tests assert the required behavior.
+- evaluation (claude): review_approved — BOT-002 is approved. I checked the actual code: button_approve, button_reject and button_preview now call _check_admin_callback before anything else. That is before the callback data is parsed, before any get_session() call and before any edit or orchestrator call. A non-admin gets query.answer("❌ U
 - Branch: `fix/BOT-002-enforce-admin-authorization-on-telegram`
-- Agent calls: 3; repair iterations: 0; review rejections: 0
+- Agent calls: 6; repair iterations: 1; review rejections: 0
 
 # Definition of Done
 

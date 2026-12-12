@@ -5,7 +5,7 @@ title: Add isolated --render-local CLI with resumable batch manifest and structu
   logs
 project: shitpost-bot
 type: feature
-status: backlog
+status: done
 priority: high
 risk: medium
 assigned_role: developer
@@ -14,11 +14,11 @@ dependencies:
 - BOT-024
 - BOT-025
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:23:29Z'
-branch: null
-run_id: null
+updated_at: '2026-12-12T19:36:35Z'
+branch: feature/BOT-028-add-isolated-render-local-cli-with
+run_id: RUN-0087
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -78,7 +78,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0087` (tested) — **completed** at 2026-12-12T19:35:45+00:00.
+
+- plan (claude): success — Plan: add an isolated `--render-local` mode (`--count`/`--plans`) in a new src/rendering/local_runner.py. It reuses AssetProviderRegistry and render_plan, writes a resumable JSON manifest and structured log records, never touches SQLite, Telegram, S3, Instagram or APScheduler, and ships with offline
+- implementation (antigravity): success — Removed transitive Instagram/boto3 imports from src/services/__init__.py via PEP 562 lazy exports so --render-local --count runs cleanly without publishing dependencies, and added fresh-process import-isolation tests covering both count and plans modes.
+- acceptance (codex): review_approved — BOT-028 meets the acceptance criteria. The previous count-mode import-isolation defect is resolved.
+- evaluation (claude): review_approved — BOT-028 meets every acceptance criterion, and Project OS verification passed: the full pytest suite, compileall, pip check and bash -n all exited 0. I also ran tests/unit/test_render_local_cli.py read-only (27 passed). The --render-local path is isolated: main.py imports the heavy modules lazily, lo
+- Branch: `feature/BOT-028-add-isolated-render-local-cli-with`
+- Agent calls: 6; repair iterations: 1; review rejections: 1
 
 # Definition of Done
 

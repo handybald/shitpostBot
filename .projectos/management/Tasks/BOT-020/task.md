@@ -4,18 +4,18 @@ id: BOT-020
 title: Implement AssetProvider protocol with Local, Fake, and AiVideo stub providers
 project: shitpost-bot
 type: feature
-status: backlog
+status: done
 priority: high
 risk: low
 assigned_role: developer
 dependencies:
 - BOT-019
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:19:43Z'
-branch: null
-run_id: null
+updated_at: '2026-12-05T13:41:38Z'
+branch: feature/BOT-020-implement-assetprovider-protocol-with
+run_id: RUN-0060
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -67,7 +67,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0060` (tested) — **completed** at 2026-12-05T13:41:19+00:00.
+
+- plan (antigravity): success — Planned src/assets/ AssetProvider protocol with LocalAssetProvider, FakeAssetProvider, AiVideoProvider stub, registry, and offline unit tests for BOT-020.
+- implementation (antigravity): success — Implemented src/assets/ AssetProvider protocol, LocalAssetProvider, FakeAssetProvider, AiVideoProvider stub, AssetProviderRegistry, and offline unit tests for BOT-020.
+- acceptance (claude): review_approved — BOT-020 meets all four acceptance criteria. I ran the 61 tests in tests/unit/test_asset_providers.py and the 307-test full suite myself, offline under the no_real_network guard, and all passed. src/assets/ has no network imports and no silent fallback between providers. I found only low-severity iss
+- evaluation (antigravity): review_approved — Approved BOT-020: src/assets/ cleanly implements the AssetProvider protocol, LocalAssetProvider, FakeAssetProvider, AiVideoProvider stub, and AssetProviderRegistry with full DEC-033/DEC-037 compliance, zero new dependencies, and passing deterministic verification (pytest and compileall exit 0).
+- Branch: `feature/BOT-020-implement-assetprovider-protocol-with`
+- Agent calls: 4; repair iterations: 0; review rejections: 0
 
 # Definition of Done
 

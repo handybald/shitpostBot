@@ -4,7 +4,7 @@ id: BOT-026
 title: Wire local AssetProvider and renderer into BotOrchestrator with Alembic 0003
 project: shitpost-bot
 type: refactor
-status: backlog
+status: done
 priority: high
 risk: high
 assigned_role: developer
@@ -13,11 +13,11 @@ dependencies:
 - BOT-024
 - BOT-025
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:19:43Z'
-branch: null
-run_id: null
+updated_at: '2026-12-12T19:35:44Z'
+branch: refactor/BOT-026-wire-local-assetprovider-and-renderer
+run_id: RUN-0086
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -71,7 +71,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0086` (tested) — **completed** at 2026-12-12T19:34:50+00:00.
+
+- plan (claude): success — Plan: route orchestrator reel generation through GeminiContentGenerator.generate_content_plan → AssetProviderRegistry → render_plan, add Alembic 0003 (batch, nullable legacy FKs + content_plan columns), fix unstamped-DB stamping in migrations.py, and make Telegram reel summaries work when the legacy
+- implementation (codex): success — Fixed both analytics null dereferences and added regression tests. All 509 tests pass.
+- acceptance (codex): review_approved — BOT-026 meets the acceptance criteria. The previously reported analytics regression is fixed.
+- evaluation (claude): review_approved — BOT-026 is approved. All five acceptance criteria are met. Project OS verification passed: pytest, compileall and pip check all exited 0. I also ran `.venv/bin/python -m pytest -q tests` myself: 509 passed. The orchestrator no longer references ContentDownloader. Alembic 0003 is additive and its dow
+- Branch: `refactor/BOT-026-wire-local-assetprovider-and-renderer`
+- Agent calls: 6; repair iterations: 1; review rejections: 1
 
 # Definition of Done
 

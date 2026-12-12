@@ -5,7 +5,7 @@ title: Build fresh Remotion TypeScript renderer using reel-composer-v2 as refere
   only
 project: shitpost-bot
 type: feature
-status: backlog
+status: done
 priority: high
 risk: medium
 assigned_role: developer
@@ -14,11 +14,11 @@ dependencies:
 - BOT-017
 - BOT-019
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:19:43Z'
-branch: null
-run_id: null
+updated_at: '2026-12-10T22:27:29Z'
+branch: feature/BOT-022-build-fresh-remotion-typescript-renderer
+run_id: RUN-0071
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -71,7 +71,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0071` (tested) — **completed** at 2026-12-10T22:26:37+00:00.
+
+- plan (claude): success — Plan: build a new deterministic Remotion 4.0.500 renderer in renderer/ (pure, unit-tested timeline, motion and caption libs, cover-fit Reel composition, ffprobe-checked smoke render from fixtures under 200 KB), using v2 only for the version pin and the caption-line grouping idea.
+- implementation (antigravity): success — Configured BT.709 limited-range color space in renderer/remotion.config.ts and renderer/scripts/render-smoke.mjs so Remotion encodes H.264 output as yuv420p instead of yuvj420p.
+- acceptance (claude): review_approved — Approved. All five acceptance criteria now have checked evidence, with the typecheck criterion amended by DEC-101. This run's Project OS verification ran render:smoke (log verification-8-10), as DEC-102 Option A requires. It exited 0, and its ffprobe summary reports 1080x1920, 30/1, h264/yuv420p, aa
+- evaluation (claude): review_approved — Approved. All five acceptance criteria have evidence from this run. Project OS ran the deterministic verification: npm ci, remotion browser ensure, typecheck, test and render:smoke all exited 0, and the Python checks also passed. DEC-102 asked for render:smoke to run in Project OS verification, and 
+- Branch: `feature/BOT-022-build-fresh-remotion-typescript-renderer`
+- Agent calls: 17; repair iterations: 2; review rejections: 0
 
 # Definition of Done
 

@@ -1,0 +1,42 @@
+# Reviews — BOT-020
+
+## review_approved
+
+<!-- RUN-0060 · acceptance · qa · 2026-12-05T13:39:31+00:00 -->
+
+BOT-020 meets all four acceptance criteria. I ran the 61 tests in tests/unit/test_asset_providers.py and the 307-test full suite myself, offline under the no_real_network guard, and all passed. src/assets/ has no network imports and no silent fallback between providers. I found only low-severity issues and none of them blocks approval.
+
+### Findings
+
+- [low] Image orientation is read only from the stored PNG/JPEG/WEBP header dimensions, and EXIF Orientation is ignored. A phone JPEG stored as landscape with Orientation=6 would be rejected as non-portrait even though it displays as portrait. Videos do account for rotation metadata, so images and videos behave differently. This is not covered by the acceptance criteria. (`src/assets/local_provider.py`)
+- [low] Only the ffprobe shim script is tested; the real ffprobe JSON output (side_data_list, rotation sign, WebM duration 'N/A') is never exercised. The parsing logic is sound but should be checked by hand (see Manual test steps). (`tests/unit/test_asset_providers.py`)
+- [info] ResolvedAsset is frozen, but its metadata field is a mutable dict, so the object is only shallowly immutable. (`src/assets/protocol.py`)
+- [info] FakeAssetProvider writes to an output_dir outside asset_root without error and returns relative_path=None in that case. This is documented behaviour but could surprise callers that expect a relative_path. (`src/assets/fake_provider.py`)
+
+### Acceptance criteria
+
+- PASS: LocalAssetProvider accepts valid portrait images and videos inside asset_root — Images: test_local_provider_accepts_portrait_png_relative_absolute_and_symlink (relative, absolute and in-root symlink paths) and test_local_provider_accepts_portrait_jpeg_and_webp_variants (JPEG SOF0/SOF2; WEBP VP8, VP8L, VP8X). Videos: test_local_provider_accepts_valid_portrait_videos (mp4, MOV, webm, mkv), test_local_provider_accepts_video_within_one_frame_tolerance_and_format_duration_fallback, and test_local_provider_accepts_coded_landscape_video_with_rotation_metadata. All pass (61 passed).
+- PASS: LocalAssetProvider raises actionable errors on missing files, unsupported extensions, invalid duration/orientation, or out-of-root paths — Missing file: AssetNotFoundError naming the path (test_local_provider_rejects_missing_file_directory_and_none_asset_path). Unsupported extension: message lists the allowed extensions (test_local_provider_rejects_unsupported_extensions, plus the symlink-masking test). Orientation: message includes WxH and 'portrait' (test_local_provider_rejects_non_portrait_images and test_local_provider_rejects_non_portrait_videos). Duration: 'too short' or 'duration' (test_local_provider_rejects_invalid_video_duration_and_missing_stream). Out-of-root: '..', external absolute path, and file/directory symlink escapes via model_construct (test_local_provider_rejects_out_of_root_and_symlink_escapes). The provider calls validate_path_within_asset_root itself in local_provider.py acquire().
+- PASS: FakeAssetProvider generates deterministic local image files inside the target directory without network access — test_fake_provider_is_deterministic_offline_and_passes_local_validation: same path and identical bytes on repeat calls; path.parent == out_dir; changing seed, scene_id or prompt changes the output; the generated PNG passes LocalAssetProvider validation. test_fake_provider_defaults_to_asset_root_fake_subdir_and_sanitizes_scene_id keeps the output inside the directory. The implementation uses only stdlib struct, zlib and hashlib, with no network imports (grep found none).
+- PASS: AiVideoProvider stub raises ProviderNotConfiguredError containing 'not configured' — ai_video_stub.py raises ProviderNotConfiguredError('ai_video provider not configured') unconditionally. test_ai_video_provider_raises_provider_not_configured_error asserts the exact message. The registry path is also covered by test_registry_raises_not_configured_for_mflux_and_ai_video_without_fallback.
+- PASS: All unit tests in tests/unit/test_asset_providers.py pass under no_real_network with python -m pytest -q tests — I ran it myself: tests/unit/test_asset_providers.py → 61 passed; full tests/ → 307 passed. The autouse no_real_network fixture is at tests/conftest.py:119-130. The Project OS deterministic pytest run also exited 0.
+- PASS: DEC-033: no stock downloading and no silent fallback — create_default_registry registers only local, fake and ai_video. test_registry_rejects_stock_and_unknown_providers_without_fallback raises UnknownAssetProviderError for pexels, pixabay, reddit, youtube and stock. AssetProviderRegistry.get never substitutes another provider.
+
+## review_approved
+
+<!-- RUN-0060 · evaluation · manager · 2026-12-05T13:40:39+00:00 -->
+
+Approved BOT-020: src/assets/ cleanly implements the AssetProvider protocol, LocalAssetProvider, FakeAssetProvider, AiVideoProvider stub, and AssetProviderRegistry with full DEC-033/DEC-037 compliance, zero new dependencies, and passing deterministic verification (pytest and compileall exit 0).
+
+### Findings
+
+- [low] Image orientation checks use stored PNG/JPEG/WEBP header dimensions and do not inspect JPEG EXIF Orientation tags, whereas video probing accounts for rotation metadata. A landscape-stored JPEG with EXIF Orientation=6 would be rejected as non-portrait. Non-blocking and outside current acceptance criteria. (`src/assets/local_provider.py`)
+- [low] Offline unit tests validate video probing against a shell-script ffprobe shim rather than a real ffprobe binary; real ffprobe JSON formatting should be spot-checked manually on macOS. Non-blocking under offline test constraints. (`tests/unit/test_asset_providers.py`)
+- [info] ResolvedAsset is a frozen dataclass, but its metadata field is a plain dict, making metadata shallowly mutable if callers mutate it after construction. Non-blocking. (`src/assets/protocol.py`)
+
+### Acceptance criteria
+
+- PASS: LocalAssetProvider accepts valid portrait images/videos inside asset_root and raises actionable errors on missing files, unsupported extensions, invalid duration/orientation, or out-of-root paths — Verified in diff (src/assets/local_provider.py): validates asset_root containment via validate_path_within_asset_root, checks file existence/type (AssetNotFoundError/AssetValidationError), checks allowed image/video extensions including symlink-masking defense, parses PNG/JPEG/WEBP headers in pure Python, enforces portrait height > width, and probes video streams via resolve_executable('ffprobe') with rotation handling, format.duration fallback, and duration tolerance. Covered by tests/unit/test_asset_providers.py (portrait PNG/JPEG/WEBP, mp4/MOV/webm/mkv, missing file, unsupported extensions, non-portrait, invalid/too-short duration, out-of-root/symlink escapes, ffprobe errors) and Project OS deterministic `.venv/bin/python -m pytest -q` (exit 0).
+- PASS: FakeAssetProvider generates deterministic local image files inside the target directory without network access — Verified in diff (src/assets/fake_provider.py): pure stdlib hashlib + struct + zlib RGB PNG encoder with atomic write, scene_id sanitization, target_dir containment check, and zero network imports. Covered by test_fake_provider_is_deterministic_offline_and_passes_local_validation, test_fake_provider_defaults_to_asset_root_fake_subdir_and_sanitizes_scene_id, and test_fake_provider_rejects_non_positive_dimensions under autouse no_real_network; Project OS deterministic pytest exited 0.
+- PASS: AiVideoProvider stub raises ProviderNotConfiguredError containing 'not configured' — Verified in diff (src/assets/ai_video_stub.py:28): acquire() unconditionally raises ProviderNotConfiguredError('ai_video provider not configured'). Verified via test_ai_video_provider_raises_provider_not_configured_error and test_registry_raises_not_configured_for_mflux_and_ai_video_without_fallback; Project OS deterministic pytest exited 0.
+- PASS: All unit tests in tests/unit/test_asset_providers.py pass under tests/conftest.py no_real_network with python -m pytest -q tests — Project OS deterministic verification ran `.venv/bin/python -m pytest -q` (exit 0) and `.venv/bin/python -m compileall -q src main.py` (exit 0), with tests/conftest.py:119-130 providing the autouse no_real_network guard; QA acceptance review also confirmed 61 passed in tests/unit/test_asset_providers.py and 307 passed across tests/.

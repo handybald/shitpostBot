@@ -6,13 +6,13 @@ title: 'Look at your tasks and branches in the repository. Adjust your tasks and
   has good quality. I have some work '
 project: shitpost-bot
 type: feature
-status: blocked
+status: cancelled
 priority: medium
 risk: medium
 assigned_role: developer
 dependencies: []
 created_at: '2026-12-01T23:21:06Z'
-updated_at: '2026-12-02T21:39:51Z'
+updated_at: '2026-12-05T13:04:55Z'
 branch: feature/BOT-013-look-at-your-tasks-and-branches-in-the
 run_id: RUN-0030
 milestone: null

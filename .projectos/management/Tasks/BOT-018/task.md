@@ -4,18 +4,18 @@ id: BOT-018
 title: Add executable resolver and configurable asset_root/output_root paths (DEC-037)
 project: shitpost-bot
 type: refactor
-status: backlog
+status: done
 priority: high
 risk: low
 assigned_role: developer
 dependencies:
 - BOT-016
 created_at: '2026-12-02T22:19:42Z'
-updated_at: '2026-12-02T22:19:42Z'
-branch: null
-run_id: null
+updated_at: '2026-12-05T13:09:13Z'
+branch: refactor/BOT-018-add-executable-resolver-and-configurable
+run_id: RUN-0051
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -70,7 +70,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0051` (tested) — **completed** at 2026-12-05T13:09:13+00:00.
+
+- plan (claude): success — Plan for BOT-018: add src/utils/executables.py, a small paths helper, tools.* and paths.* config keys, rewire the ffmpeg/ffprobe call sites, add the local-render runbook and unit tests.
+- implementation (antigravity): success — Added central executable resolver (src/utils/executables.py) and configurable asset_root/output_root helpers (src/utils/paths.py), added tools.* and paths.* config keys with env overrides, rewired all ffmpeg/ffprobe and raw asset path call sites (fixing instagram.py's duplicated nokey=1 flag), added
+- acceptance (claude): review_approved — BOT-018 meets all 5 acceptance criteria. I checked each one against the working tree and ran the full test suite (121 passed). I found no high or critical issues, only a few low/info ones.
+- evaluation (claude): review_approved — BOT-018 approved. All 5 acceptance criteria are met, and the deterministic verification passed. I re-ran the test suite in the worktree (`.venv/bin/python -m pytest -q`: 121 passed). `git grep '/usr/bin/' -- src` prints nothing. No ffmpeg or ffprobe command list starts with a bare string literal any
+- Branch: `refactor/BOT-018-add-executable-resolver-and-configurable`
+- Agent calls: 5; repair iterations: 0; review rejections: 0
 
 # Definition of Done
 

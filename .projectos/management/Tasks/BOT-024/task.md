@@ -4,7 +4,7 @@ id: BOT-024
 title: Implement Python renderer adapter with FFmpeg audio mastering and atomic staging
 project: shitpost-bot
 type: feature
-status: backlog
+status: done
 priority: high
 risk: medium
 assigned_role: developer
@@ -14,11 +14,11 @@ dependencies:
 - BOT-022
 - BOT-023
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:21:25Z'
-branch: null
-run_id: null
+updated_at: '2026-12-11T22:35:54Z'
+branch: feature/BOT-024-implement-python-renderer-adapter-with
+run_id: RUN-0085
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -75,7 +75,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0085` (tested) — **completed** at 2026-12-11T22:35:00+00:00.
+
+- plan (claude): success — Plan for src/rendering/renderer.py: validate the plan, render with Remotion to a staging file, master audio with two-pass FFmpeg loudnorm, run the validate_reel gate, then promote atomically. DEC-042 option A applies, so a music track is required.
+- implementation (antigravity): success — Fixed staging I/O error wrapping and resilient staging cleanup in src/rendering/renderer.py, added regression unit tests for directory creation, staging writes, and partial unlink failures, and verified focused (26 passed) and full (483 passed) pytest suites.
+- acceptance (codex): review_approved — BOT-024 meets the implementation acceptance requirements. The previous staging-error and cleanup defects are corrected.
+- evaluation (claude): review_approved — BOT-024 is approved. src/rendering/renderer.py follows the plan closely. It runs pre-flight validation, including the DEC-042 music requirement, plan_id filename safety and checks that media files exist inside asset_root. It invokes Remotion through an argv list from node/remotion-cli.js or npx, usi
+- Branch: `feature/BOT-024-implement-python-renderer-adapter-with`
+- Agent calls: 6; repair iterations: 1; review rejections: 1
 
 # Definition of Done
 

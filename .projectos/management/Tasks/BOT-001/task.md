@@ -11,12 +11,21 @@ risk: low
 assigned_role: developer
 dependencies: []
 created_at: '2026-12-01T23:15:22Z'
-updated_at: '2026-12-02T00:01:11Z'
+updated_at: '2026-12-05T12:53:48Z'
 branch: chore/BOT-001-add-pytest-configuration-so-python-m
-run_id: RUN-0025
+run_id: RUN-0049
 milestone: null
-integration: approved
-revisions: []
+integration: merged
+revisions:
+- n: 1
+  run: RUN-0049
+  of: RUN-0025
+  feedback: 'Bring this branch up to date with main: main changed .projectos/management/Knowledge/Testing.md
+    (BOT-016, Python 3.12 baseline). Re-apply this task''s change on top of main''s
+    current Testing.md: keep main''s text and add this task''s pytest section, and
+    keep pytest.ini (testpaths = tests, asyncio_mode = strict). No other changes.'
+  by: local:ratatosk
+  at: '2026-12-05T12:21:42+00:00'
 providers: {}
 path_grants: []
 ---
@@ -66,13 +75,11 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-Run `RUN-0025` (fast) — **completed** at 2026-12-02T00:01:11+00:00.
+Run `RUN-0049` (revision) — **completed** at 2026-12-05T12:47:03+00:00.
 
-- plan (claude): success — DEC-030 is in place: the worktree is now at e161be2 and contains tests/. Next step is to add a minimal pytest.ini (testpaths=tests) and fill in Knowledge/Testing.md.
-- implementation (codex): success — Added pytest configuration and testing documentation. All 47 tests pass.
-- evaluation (claude): review_approved — I'm approving BOT-001. Project OS skipped its own verification because the project has no verification commands configured yet, which is the gap this task fills. I checked the diff myself instead. pytest.ini matches the plan exactly, and Testing.md covers every required fact with correct line citati
+- implementation (codex): success — Preserved BOT-016’s Python 3.12 testing documentation and appended the canonical pytest section.
 - Branch: `chore/BOT-001-add-pytest-configuration-so-python-m`
-- Agent calls: 5; repair iterations: 0; review rejections: 0
+- Agent calls: 1; repair iterations: 0; review rejections: 0
 
 # Definition of Done
 

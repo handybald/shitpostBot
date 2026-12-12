@@ -5,17 +5,17 @@ title: Harden .gitignore, run secret scan, and add DO-NOT-EXECUTE history-rewrit
   runbook
 project: shitpost-bot
 type: chore
-status: blocked
+status: done
 priority: high
 risk: low
 assigned_role: developer
 dependencies: []
 created_at: '2026-12-02T22:19:42Z'
-updated_at: '2026-12-03T00:09:31Z'
+updated_at: '2026-12-04T00:14:13Z'
 branch: chore/BOT-015-harden-gitignore-run-secret-scan-and-add
 run_id: RUN-0037
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -74,11 +74,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-Run `RUN-0037` (tested) — **blocked: developer: no authorized provider (antigravity, claude, codex) is available with create, edit, git, read, shell, structured_output in write mode. Recovery: choose a capable provider for this run (`pos resume RUN-0037 --from implementation --provider developer=<provider>`)** at 2026-12-03T00:09:31+00:00.
+Run `RUN-0037` (tested) — **completed** at 2026-12-04T00:14:12+00:00.
 
 - plan (antigravity): success — Planned BOT-015: audit tracked files, anchor /lib/ and add renderer/model ignores in .gitignore, run redacted gitleaks full-history scan, and add the DEC-038 DO-NOT-EXECUTE history-rewrite runbook.
+- implementation (claude): success — BOT-015 changes are made. In .gitignore, `lib/` is now anchored as `/lib/`, and new ignore rules cover renderer/node_modules/, renderer/out/, *.safetensors, *.gguf and models/*.bin. The DEC-038 history-rewrite runbook (marked DO NOT EXECUTE) is added and linked from the runbooks README. The tracked-
+- acceptance (claude): review_approved — BOT-015 meets all acceptance criteria. No SQLite runtime files or .claude/settings.local.json are tracked. The SQLite and settings ignore rules still work, and the new renderer and model-weight ignores match. renderer/src/lib/timeline.ts is no longer ignored. The redacted gitleaks scan of all histor
+- evaluation (antigravity): review_approved — Approved BOT-015: the diff cleanly anchors `/lib/` and adds the required renderer/model ignores in `.gitignore`, adds the DEC-038 DO-NOT-EXECUTE history-rewrite runbook linked from `Runbooks/README.md`, passes deterministic `pytest -q` (exit 0), and meets all acceptance criteria per QA acceptance ve
 - Branch: `chore/BOT-015-harden-gitignore-run-secret-scan-and-add`
-- Agent calls: 1; repair iterations: 0; review rejections: 0
+- Agent calls: 4; repair iterations: 1; review rejections: 0
 
 # Definition of Done
 

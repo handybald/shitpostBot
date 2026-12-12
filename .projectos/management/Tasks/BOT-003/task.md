@@ -4,17 +4,17 @@ id: BOT-003
 title: Remove the `admin_users == [0]` allow-everyone wildcard from Telegram auth
 project: shitpost-bot
 type: bug
-status: blocked
+status: done
 priority: high
 risk: low
 assigned_role: developer
 dependencies: []
 created_at: '2026-12-01T23:15:22Z'
-updated_at: '2026-12-03T00:06:49Z'
+updated_at: '2026-12-05T12:18:52Z'
 branch: fix/BOT-003-remove-the-admin-users-0-allow-everyone
 run_id: RUN-0036
 milestone: null
-integration: null
+integration: merged
 revisions: []
 providers: {}
 path_grants: []
@@ -68,11 +68,14 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-Run `RUN-0036` (tested) — **blocked: developer: no authorized provider (antigravity, claude, codex) is available with create, edit, read, shell, structured_output in write mode. Recovery: choose a capable provider for this run (`pos resume RUN-0036 --from implementation --provider developer=<provider>`)** at 2026-12-03T00:06:49+00:00.
+Run `RUN-0036` (tested) — **completed** at 2026-12-05T12:18:52+00:00.
 
 - plan (claude): success — Make Telegram admin auth fail closed: drop the [0] wildcard, normalise admin_users to positive int ids, warn at startup when none are valid, and add focused pytest tests.
+- implementation (codex): success — Fixed migration logging so the missing-admin startup warning remains enabled; added regression coverage.
+- evaluation (claude): review_approved — Approved. The `admin_users == [0]` wildcard is gone from src/, and `_is_admin` now fails closed using a normalised allowlist of positive integer ids. A startup WARNING is logged when no valid admin id is configured. Tests cover [0], [12345], invalid and placeholder configs, and the warning, includin
+- acceptance (codex): review_approved — BOT-003 meets acceptance criteria. Authorization fails closed, and the startup warning survives migration logging configuration.
 - Branch: `fix/BOT-003-remove-the-admin-users-0-allow-everyone`
-- Agent calls: 1; repair iterations: 0; review rejections: 0
+- Agent calls: 8; repair iterations: 3; review rejections: 2
 
 # Definition of Done
 

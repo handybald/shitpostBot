@@ -4,7 +4,7 @@ id: BOT-029
 title: Run real-device --render-local verification and record human sample sign-off
 project: shitpost-bot
 type: chore
-status: backlog
+status: blocked
 priority: medium
 risk: low
 assigned_role: developer
@@ -13,9 +13,9 @@ dependencies:
 - BOT-027
 - BOT-028
 created_at: '2026-12-02T22:19:43Z'
-updated_at: '2026-12-02T22:23:03Z'
-branch: null
-run_id: null
+updated_at: '2026-12-12T20:33:26Z'
+branch: chore/BOT-029-run-real-device-render-local
+run_id: RUN-0089
 milestone: null
 integration: null
 revisions: []
@@ -74,7 +74,13 @@ _Evidence is recorded in verification.md by Project OS._
 
 # Execution Summary
 
-_Not started._
+Run `RUN-0089` (tested) — **blocked: review limit (2) exhausted at evaluation; continue with `pos resume RUN-0089 --from implementation` (fresh limits, the reviewer's findings go to the Developer)** at 2026-12-12T20:33:26+00:00.
+
+- plan (claude): success — The Developer, authorized by DEC-108 (B), installs the tools on this Mac, generates real FLUX.1-schnell q4 images, renders 5 plans with --render-local, and runs ffprobe and ebur128 on each output. The owner then reviews the videos and signs off. No code changes.
+- implementation (antigravity): blocked — Blocked at Step 2 pre-check: Hugging Face authentication succeeds as user=handybald, but read-only metadata/download checks for black-forest-labs/FLUX.1-schnell/model_index.json still fail with HTTP 403 GatedRepoError ("Access to model black-forest-labs/FLUX.1-schnell is restricted and you are not i
+- evaluation (claude): review_rejected — Rejected: none of the four acceptance criteria is met. Project OS ran no deterministic verification because the only change is documentation and no outputs exist to measure. Skipped verification does not count as a pass. The Developer stopped again at Step 2, the FLUX.1-schnell weights warm-up. Hugg
+- Branch: `chore/BOT-029-run-real-device-render-local`
+- Agent calls: 9; repair iterations: 2; review rejections: 3
 
 # Definition of Done
 
