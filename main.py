@@ -26,6 +26,7 @@ load_dotenv()
 
 from src.utils.logger import get_logger
 from src.utils.config_loader import get_config_instance
+from src.utils.paths import ensure_runtime_dirs
 
 logger = get_logger(__name__)
 
@@ -222,6 +223,12 @@ def main(argv: list[str] | None = None) -> None:
             logger.error(f"Configuration error: {e}")
             sys.exit(1)
 
+        try:
+            ensure_runtime_dirs(config)
+        except OSError as e:
+            logger.error(f"Runtime directory setup failed: {e}")
+            sys.exit(1)
+
         from src.rendering.local_runner import run_render_local
 
         try:
@@ -246,6 +253,12 @@ def main(argv: list[str] | None = None) -> None:
                    f"Instagram API v{config.get('instagram.api_version')}")
     except Exception as e:
         logger.error(f"Configuration error: {e}")
+        sys.exit(1)
+
+    try:
+        ensure_runtime_dirs(config)
+    except OSError as e:
+        logger.error(f"Runtime directory setup failed: {e}")
         sys.exit(1)
 
     try:

@@ -10,6 +10,18 @@ import sys
 import os
 from pathlib import Path
 
+REQUIRED_PACKAGES = [
+    ("sqlalchemy", "Database ORM"),
+    ("telegram.ext", "Telegram Bot"),
+    ("apscheduler", "Job Scheduler"),
+    ("yaml", "YAML Config"),
+    ("dotenv", "Environment loader"),
+    ("openai", "OpenAI API"),
+    ("boto3", "AWS S3"),
+    ("requests", "HTTP Client"),
+]
+
+
 def print_header(text):
     """Print a formatted header."""
     print(f"\n{'='*60}")
@@ -18,7 +30,7 @@ def print_header(text):
 
 
 def check_directories():
-    """Check that all required directories exist."""
+    """Check required source directories and create missing runtime directories (BOT-031)."""
     print_header("📁 Checking Directories")
 
     required_dirs = [
@@ -30,10 +42,6 @@ def check_directories():
         "src/analytics",
         "src/utils",
         "config",
-        "database",
-        "data",
-        "data/raw",
-        "data/output",
     ]
 
     all_exist = True
@@ -44,6 +52,34 @@ def check_directories():
         else:
             print(f"❌ {dir_path:40} MISSING")
             all_exist = False
+
+    # Ensure writable runtime directories exist (create if missing)
+    db_dir = Path("database")
+    db_existed = db_dir.exists() and db_dir.is_dir()
+    try:
+        db_dir.mkdir(parents=True, exist_ok=True)
+        if db_existed:
+            print(f"✅ {str(db_dir):40} exists")
+        else:
+            print(f"⚠️  {str(db_dir):40} created")
+    except OSError as e:
+        print(f"❌ {str(db_dir):40} ERROR: {e}")
+        all_exist = False
+
+    try:
+        from src.utils.paths import ensure_runtime_dirs, runtime_dirs
+
+        planned_runtime = runtime_dirs()
+        existed_before = {p: (p.exists() and p.is_dir()) for p in planned_runtime}
+        created_or_verified = ensure_runtime_dirs()
+        for path in created_or_verified:
+            if existed_before.get(path, False):
+                print(f"✅ {str(path):40} exists")
+            else:
+                print(f"⚠️  {str(path):40} created")
+    except OSError as e:
+        print(f"❌ {'runtime directories':40} ERROR: {e}")
+        all_exist = False
 
     return all_exist
 
@@ -57,9 +93,6 @@ def check_files():
         ("config/config.yaml", "Configuration"),
         (".env", "Environment variables"),
         ("requirements.txt", "Dependencies"),
-        ("database/bot.db", "Database"),
-        ("QUICKSTART.md", "Quick start guide"),
-        ("DEPLOYMENT_GUIDE.md", "Deployment guide"),
     ]
 
     all_exist = True
@@ -130,25 +163,31 @@ def check_python_imports():
     """Check that all required Python packages are installed."""
     print_header("🐍 Checking Python Packages")
 
-    required_packages = [
-        ("sqlalchemy", "Database ORM"),
-        ("telegram.ext", "Telegram Bot"),
-        ("apscheduler", "Job Scheduler"),
-        ("yaml", "YAML Config"),
-        ("dotenv", "Environment loader"),
-        ("openai", "OpenAI API"),
-        ("ffmpeg", "FFmpeg Python"),
-        ("boto3", "AWS S3"),
-        ("requests", "HTTP Client"),
-    ]
-
     all_available = True
-    for package, description in required_packages:
+    for package, description in REQUIRED_PACKAGES:
         try:
             __import__(package)
             print(f"✅ {package:30} available  ({description})")
         except ImportError:
             print(f"❌ {package:30} NOT installed  ({description})")
+            all_available = False
+
+    return all_available
+
+
+def check_binaries() -> bool:
+    """Check that required external binaries (ffmpeg, ffprobe) are available (BOT-031)."""
+    print_header("🎬 Checking External Binaries")
+
+    from src.utils.executables import ExecutableNotFoundError, resolve_executable
+
+    all_available = True
+    for name in ("ffmpeg", "ffprobe"):
+        try:
+            path = resolve_executable(name)
+            print(f"✅ {name:30} {path}")
+        except ExecutableNotFoundError as e:
+            print(f"❌ {name:30} {e}")
             all_available = False
 
     return all_available
@@ -291,6 +330,7 @@ def main():
         ("Files", check_files),
         ("Environment Variables", check_env_vars),
         ("Python Packages", check_python_imports),
+        ("Binaries", check_binaries),
         ("Configuration", check_config),
         ("Database", check_database),
         ("Services", check_services),
@@ -336,7 +376,7 @@ def main():
         print(f"❌ {total - passed} check(s) failed")
         print("="*60)
         print("\n⚠️  Please fix the issues above before deploying")
-        print("\nFor help, see DEPLOYMENT_GUIDE.md or QUICKSTART.md\n")
+        print("\nFor help, see START_HERE.md\n")
         return 1
 
 

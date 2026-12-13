@@ -9,6 +9,7 @@ from src.utils.paths import (
     DEFAULT_ASSET_ROOT,
     DEFAULT_OUTPUT_ROOT,
     asset_root,
+    ensure_runtime_dirs,
     output_root,
 )
 
@@ -65,3 +66,151 @@ def test_output_root_expands_tilde_and_does_not_create_directory(tmp_path, monke
     result = output_root(cfg)
     assert result == tmp_path / "renders" / "output"
     assert not result.exists()
+
+
+def test_ensure_runtime_dirs_creates_output_root_and_storage_local_path(tmp_path):
+    out_dir = tmp_path / "custom" / "renders"
+    storage_dir = tmp_path / "custom" / "storage"
+    cfg = Config({
+        "paths": {"output_root": str(out_dir)},
+        "storage": {"local_path": str(storage_dir)},
+    })
+
+    created = ensure_runtime_dirs(cfg)
+
+    assert created == [out_dir, storage_dir]
+    assert out_dir.is_dir()
+    assert storage_dir.is_dir()
+
+
+def test_ensure_runtime_dirs_is_idempotent_and_deduplicates(tmp_path):
+    out_dir = tmp_path / "renders"
+    cfg = Config({
+        "paths": {"output_root": str(out_dir)},
+        "storage": {"local_path": str(out_dir)},
+    })
+
+    first = ensure_runtime_dirs(cfg)
+    second = ensure_runtime_dirs(cfg)
+
+    assert first == [out_dir]
+    assert second == [out_dir]
+    assert out_dir.is_dir()
+
+
+def test_ensure_runtime_dirs_never_creates_asset_root(tmp_path):
+    assets_dir = tmp_path / "synced-assets"
+    out_dir = tmp_path / "renders"
+    cfg = Config({
+        "paths": {
+            "asset_root": str(assets_dir),
+            "output_root": str(out_dir),
+        },
+    })
+
+    created = ensure_runtime_dirs(cfg)
+
+    assert created == [out_dir]
+    assert out_dir.is_dir()
+    assert not assets_dir.exists()
+
+
+def test_ensure_runtime_dirs_falls_back_to_legacy_video_output_dir(tmp_path):
+    legacy_dir = tmp_path / "legacy" / "output"
+    cfg = Config({"video": {"output_dir": str(legacy_dir)}})
+
+    created = ensure_runtime_dirs(cfg)
+
+    assert created == [legacy_dir]
+    assert legacy_dir.is_dir()
+
+
+def test_ensure_runtime_dirs_falls_back_to_default_data_output(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    cfg = Config({})
+
+    created = ensure_runtime_dirs(cfg)
+
+    assert created == [DEFAULT_OUTPUT_ROOT]
+    assert (tmp_path / "data" / "output").is_dir()
+    assert not (tmp_path / "data" / "raw").exists()
+
+
+def test_main_startup_calls_ensure_runtime_dirs_for_normal_and_render_local(
+    tmp_path, monkeypatch
+):
+    import main
+
+    cfg = Config({
+        "llm": {"provider": "gemini"},
+        "instagram": {"api_version": "v22.0"},
+        "paths": {"output_root": str(tmp_path / "out")},
+    })
+    calls: list[Config] = []
+
+    monkeypatch.setattr(main, "get_config_instance", lambda: cfg)
+    monkeypatch.setattr(main, "ensure_runtime_dirs", lambda c: calls.append(c) or [])
+
+    # --version must not call ensure_runtime_dirs
+    with pytest.raises(SystemExit) as exc_info:
+        main.main(["--version"])
+    assert exc_info.value.code == 0
+    assert calls == []
+
+    # Argument errors must not call ensure_runtime_dirs
+    with pytest.raises(SystemExit) as exc_info:
+        main.main(["--count", "1"])
+    assert exc_info.value.code == 2
+    assert calls == []
+
+    # --render-local calls ensure_runtime_dirs before run_render_local
+    order: list[str] = []
+
+    def _record_ensure(c: Config) -> list[Path]:
+        order.append("ensure")
+        calls.append(c)
+        return []
+
+    def _fake_run_render_local(**kwargs) -> int:
+        order.append("render_local")
+        return 0
+
+    monkeypatch.setattr(main, "ensure_runtime_dirs", _record_ensure)
+    monkeypatch.setattr("src.rendering.local_runner.run_render_local", _fake_run_render_local)
+    with pytest.raises(SystemExit) as exc_info:
+        main.main(["--render-local", "--count", "1"])
+    assert exc_info.value.code == 0
+    assert order == ["ensure", "render_local"]
+    assert calls == [cfg]
+
+    # Normal path (--analytics) calls ensure_runtime_dirs before work
+    order.clear()
+    calls.clear()
+
+    async def _fake_show_analytics(days: int) -> None:
+        order.append("analytics")
+
+    monkeypatch.setattr(main, "show_analytics", _fake_show_analytics)
+    main.main(["--analytics"])
+    assert order == ["ensure", "analytics"]
+    assert calls == [cfg]
+
+
+def test_main_startup_exits_1_when_ensure_runtime_dirs_raises_oserror(monkeypatch):
+    import main
+
+    cfg = Config({"llm": {"provider": "gemini"}, "instagram": {"api_version": "v22.0"}})
+    monkeypatch.setattr(main, "get_config_instance", lambda: cfg)
+
+    def _boom(c: Config) -> list[Path]:
+        raise PermissionError("read-only filesystem")
+
+    monkeypatch.setattr(main, "ensure_runtime_dirs", _boom)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main.main(["--analytics"])
+    assert exc_info.value.code == 1
+
+    with pytest.raises(SystemExit) as exc_info:
+        main.main(["--render-local", "--count", "1"])
+    assert exc_info.value.code == 1
