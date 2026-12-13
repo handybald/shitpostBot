@@ -6,16 +6,20 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .instagram import InstagramService
+    from .instagram import AudioConfiguration, AudioTrack, InstagramService
     from .llm_provider import LLMProvider, TemplateGenerator
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "AudioConfiguration": (".instagram", "AudioConfiguration"),
+    "AudioTrack": (".instagram", "AudioTrack"),
     "InstagramService": (".instagram", "InstagramService"),
     "LLMProvider": (".llm_provider", "LLMProvider"),
     "TemplateGenerator": (".llm_provider", "TemplateGenerator"),
 }
 
 __all__ = [
+    "AudioConfiguration",
+    "AudioTrack",
     "InstagramService",
     "LLMProvider",
     "TemplateGenerator",

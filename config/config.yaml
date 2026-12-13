@@ -2,14 +2,20 @@
 
 instagram:
   user_id: ${IG_USER_ID}
+  page_id: ${FB_PAGE_ID:}
   access_token: ${IG_ACCESS_TOKEN}
   app_id: ${IG_APP_ID}
   app_secret: ${IG_APP_SECRET}
   # v19.0 expired on 2026-05-21 - do not pin back to it. Override via
-  # INSTAGRAM_API_VERSION if Meta deprecates the current default.
+  # INSTAGRAM_API_VERSION if Meta deprecates the current default or requires
+  # a newer version for Audio API features.
   api_version: ${INSTAGRAM_API_VERSION:v22.0}
-  # Configurable because it depends on the account/login integration.
-  graph_base_url: ${INSTAGRAM_GRAPH_BASE_URL:https://graph.instagram.com}
+  # Defaults to Instagram API with Facebook Login (graph.facebook.com), which is
+  # required for Page-linked IG user ID resolution and the Instagram Audio API
+  # (/ig_audio and Reels audio_configuration). Set INSTAGRAM_GRAPH_BASE_URL to
+  # https://graph.instagram.com only for legacy Instagram Login publishing
+  # without Audio API support.
+  graph_base_url: ${INSTAGRAM_GRAPH_BASE_URL:https://graph.facebook.com}
 
 telegram:
   bot_token: ${TELEGRAM_BOT_TOKEN}
