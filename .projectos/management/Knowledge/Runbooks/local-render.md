@@ -58,6 +58,8 @@ You can also verify what the bot resolves at runtime:
 
 When a binary is not on `PATH` (for example in a launchd job or minimal shell environment), set the matching environment variable or `tools.*` key to the full path (for example `/opt/homebrew/bin/ffmpeg`). Paths starting with `~` are expanded automatically.
 
+For mflux, set `MFLUX_BIN` to the full path of `mflux-generate` (for example `$HOME/.local/bin/mflux-generate`); the package ships no `mflux` binary. Download the FLUX.1-schnell weights in advance with one direct warm-up `mflux-generate` run, because the provider forces `HF_HUB_OFFLINE=1` during rendering.
+
 ## Two-Mac workflow (DEC-037)
 
 Per [DEC-037](../../Decisions/DEC-037-how-should-the-two-mac-setup-images-generated-on-t.md), providers run locally on the machine that invokes them, and assets move between machines through a shared or synced `ASSET_ROOT`:
