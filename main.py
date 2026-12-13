@@ -10,6 +10,7 @@ Usage:
     python3 main.py --generate 10                                            # Generate 10 reels manually
     python3 main.py --analytics                                              # Show analytics report
     python3 main.py --render-local --plans plans/*.json --manifest m.json    # Render local plans (resumable)
+    python3 main.py --render-local --plans plans/*.json --regenerate-assets  # Force regeneration of mflux assets
     python3 main.py --render-local --count 3 --theme sigma_mindset           # Plan with Gemini and render locally
 """
 
@@ -183,6 +184,12 @@ def main(argv: list[str] | None = None) -> None:
         help="Override asset provider for all scenes in --render-local mode (e.g. fake, local, mflux)"
     )
 
+    parser.add_argument(
+        "--regenerate-assets",
+        action="store_true",
+        help="Force regeneration of generated (mflux) scene assets instead of reusing cached ones (requires --render-local)"
+    )
+
     args = parser.parse_args(argv)
 
     # Validate --render-local flag combinations before any side effects
@@ -193,6 +200,7 @@ def main(argv: list[str] | None = None) -> None:
         or args.asset_provider is not None
         or args.theme is not None
         or args.language is not None
+        or args.regenerate_assets
     )
     if args.render_local:
         if args.generate is not None or args.analytics:
@@ -205,8 +213,8 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--theme and --language can only be used with --count")
     elif local_only_flags:
         parser.error(
-            "--count, --plans, --manifest, --asset-provider, --theme, and --language "
-            "require --render-local"
+            "--count, --plans, --manifest, --asset-provider, --theme, --language, "
+            "and --regenerate-assets require --render-local"
         )
 
     # Check version
@@ -239,6 +247,7 @@ def main(argv: list[str] | None = None) -> None:
                 language=args.language or "en",
                 manifest_path=Path(args.manifest) if args.manifest is not None else None,
                 asset_provider=args.asset_provider,
+                regenerate_assets=args.regenerate_assets,
                 config=config,
             )
         except KeyboardInterrupt:

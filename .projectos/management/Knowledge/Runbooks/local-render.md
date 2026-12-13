@@ -138,10 +138,10 @@ Isolated CLI mode (`src/rendering/local_runner.py`) that renders hard-quality-ga
 
 ```bash
 # Render existing plan JSON files (supports globs and custom manifest path)
-python main.py --render-local --plans plans/*.json [--manifest PATH] [--asset-provider NAME]
+python main.py --render-local --plans plans/*.json [--manifest PATH] [--asset-provider NAME] [--regenerate-assets]
 
 # Generate N plans with Gemini and render them locally
-python main.py --render-local --count N [--theme THEME] [--language en|tr] [--manifest PATH] [--asset-provider NAME]
+python main.py --render-local --count N [--theme THEME] [--language en|tr] [--manifest PATH] [--asset-provider NAME] [--regenerate-assets]
 ```
 
 - `--count` mode calls `GeminiContentGenerator` and therefore requires `GEMINI_API_KEY`; asset generation and rendering stay local, and each generated plan is saved to `<OUTPUT_ROOT>/plans/<plan_id>.json` so failed batches can be resumed with `--plans`.
@@ -157,6 +157,12 @@ python main.py --render-local --count N [--theme THEME] [--language en|tr] [--ma
 - Default path: `<OUTPUT_ROOT>/render-local-manifest.json` (override with `--manifest`).
 - Schema (`schema_version: 1`): `{"schema_version": 1, "plans": {"<plan_id>": {"status": "succeeded|failed", "plan_path": ..., "plan_sha256": ..., "output_path": ..., "metadata_path": ..., "error": ..., "attempts": N}}}`.
 - Written atomically after every plan. A plan is skipped on re-run only when `status == "succeeded"`, `plan_sha256` matches the current plan JSON, and `output_path` exists as a file; otherwise it is re-rendered and `attempts` is incremented. A corrupt manifest fails immediately without being overwritten.
+
+### Generated asset reuse (mflux)
+
+- Generated mflux images are reused automatically when `prompt`, `negative_prompt`, `seed`, `width`, `height`, `model`, `steps`, `quantize`, `plan_id`, and `scene_id` are unchanged and the PNG and sidecar are valid.
+- Pass `--regenerate-assets` to force regeneration of mflux assets in place and re-render plans even if the manifest already marks them `succeeded`.
+- Pre-existing `*_1.png` duplicates from earlier runs are not removed automatically and can be deleted by hand.
 
 ### Exit codes
 
