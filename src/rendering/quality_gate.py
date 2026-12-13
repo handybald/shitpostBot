@@ -183,6 +183,8 @@ def validate_reel(
         "video_codec": None,
         "audio_codec": None,
         "duration_s": None,
+        "video_duration_s": None,
+        "audio_duration_s": None,
         "integrated_lufs": None,
         "true_peak_dbtp": None,
         "file_size": None,
@@ -316,6 +318,18 @@ def validate_reel(
                 f"duration {duration_s:.3f}s differs from expected {expected_duration:.3f}s "
                 f"by {delta:.4f}s (tolerance +/-{FRAME_TOLERANCE_S:.4f}s)"
             )
+
+    for name, stream in (("video", video_stream), ("audio", audio_stream)):
+        stream_duration = _parse_finite_float(stream.get("duration")) if stream else None
+        metrics[f"{name}_duration_s"] = stream_duration
+        if stream_duration is not None:
+            delta = abs(stream_duration - expected_duration)
+            if delta > FRAME_TOLERANCE_S + 1e-9:
+                violations.append(
+                    f"{name} stream duration {stream_duration:.3f}s differs from "
+                    f"expected {expected_duration:.3f}s by {delta:.4f}s "
+                    f"(tolerance +/-{FRAME_TOLERANCE_S:.4f}s)"
+                )
 
     # 6. Loudness checks (only when an audio stream exists)
     if audio_stream is not None:

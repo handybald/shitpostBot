@@ -25,6 +25,7 @@ def make_probe(
     acodec: str | None = "aac",
     duration: str | None = "12.000000",
     stream_duration: str | None = None,
+    audio_stream_duration: str | None = None,
     include_video: bool = True,
 ) -> dict[str, Any]:
     """Build a realistic ffprobe JSON payload."""
@@ -54,6 +55,7 @@ def make_probe(
                 "codec_name": acodec,
                 "sample_rate": "48000",
                 "channels": 2,
+                **({"duration": audio_stream_duration} if audio_stream_duration is not None else {}),
             }
         )
 
@@ -162,6 +164,8 @@ def test_compliant_reel_passes(reel_file: Path, fake_media_tools, caplog):
         "video_codec": "h264",
         "audio_codec": "aac",
         "duration_s": 12.0,
+        "video_duration_s": 12.0,
+        "audio_duration_s": None,
         "integrated_lufs": -14.0,
         "true_peak_dbtp": -1.2,
         "file_size": 4096,
@@ -365,6 +369,49 @@ def test_collects_multiple_violations_together(reel_file: Path, fake_media_tools
     result = validate_reel(reel_file, expected_duration=12.0)
     assert result.passed is False
     assert len(result.violations) == 6
+
+
+@pytest.mark.parametrize("stream", ["audio", "video"])
+def test_stream_duration_overrun_fails(reel_file: Path, fake_media_tools, stream):
+    kwargs = {"audio_stream_duration" if stream == "audio" else "stream_duration": "10.048"}
+    fake_media_tools["probe"] = make_probe(duration="10.000", **kwargs)
+    result = validate_reel(reel_file, 10.0)
+    assert not result.passed
+    assert any(f"{stream} stream duration 10.048s" in v for v in result.violations)
+    assert result.metrics[f"{stream}_duration_s"] == 10.048
+
+
+def test_container_duration_overrun_fails(reel_file: Path, fake_media_tools):
+    fake_media_tools["probe"] = make_probe(
+        duration="10.048", stream_duration="10.000", audio_stream_duration="10.000"
+    )
+    result = validate_reel(reel_file, 10.0)
+    assert not result.passed
+    assert any(v.startswith("duration 10.048s differs") for v in result.violations)
+
+
+@pytest.mark.parametrize("offset", [-1 / 30, 1 / 30])
+def test_stream_durations_within_tolerance_pass(reel_file: Path, fake_media_tools, offset):
+    duration = f"{10 + offset:.9f}"
+    fake_media_tools["probe"] = make_probe(
+        duration="10.000", stream_duration=duration, audio_stream_duration=duration
+    )
+    result = validate_reel(reel_file, 10.0)
+    assert result.passed, result.violations
+
+
+@pytest.mark.parametrize("duration", [None, "N/A", "nan", "inf"])
+def test_unavailable_stream_durations_pass(reel_file: Path, fake_media_tools, duration):
+    probe = make_probe(duration="10.000")
+    for stream in probe["streams"]:
+        stream.pop("duration", None)
+        if duration is not None:
+            stream["duration"] = duration
+    fake_media_tools["probe"] = probe
+    result = validate_reel(reel_file, 10.0)
+    assert result.passed, result.violations
+    assert result.metrics["video_duration_s"] is None
+    assert result.metrics["audio_duration_s"] is None
 
 
 def test_duration_falls_back_to_video_stream(reel_file: Path, fake_media_tools):

@@ -332,6 +332,12 @@ def test_happy_path_serialization_argv_mastering_and_promotion(
     assert len(ffmpeg_calls) == 2
 
     pass1, pass2 = ffmpeg_calls
+    for argv in (pass1, pass2):
+        assert argv[argv.index("-i") - 2:argv.index("-i")] == ["-t", "12.000000"]
+    assert pass1.count("-t") == 1
+    assert pass2.count("-t") == 2
+    assert pass2[-3:-1] == ["-t", "12.000000"]
+    assert pass2.index("-af") < len(pass2) - 3
     assert pass1[0] == str(render_env["fake_ffmpeg"])
     assert pass1[pass1.index("-f") + 1] == "null"
     assert pass1[-1] == "-"
@@ -450,6 +456,25 @@ def test_deterministic_sidecar_and_frame_ranges(render_env: dict[str, Any], tmp_
     assert meta["scenes"][0]["end_frame"] == 181
     assert meta["scenes"][1]["start_frame"] == 181
     assert meta["scenes"][1]["end_frame"] == 360
+
+
+def test_mastering_duration_is_frame_aligned(render_env: dict[str, Any]):
+    plan = _make_valid_plan()
+    plan["duration_sec"] = 10.01
+    plan["scenes"][1]["end_sec"] = 10.01
+    plan["scenes"][1]["duration_sec"] = 4.01
+    validated = ContentPlan.validate_with_asset_root(plan, render_env["assets_dir"])
+    assert validated.duration_sec == 10.01
+
+    render_plan(
+        validated,
+        config=render_env["config"],
+        renderer_dir=render_env["renderer_dir"],
+    )
+    pass1, pass2 = _read_jsonl(render_env["ffmpeg_log"])
+    for argv in (pass1, pass2):
+        assert argv[argv.index("-i") - 2:argv.index("-i")] == ["-t", "10.000000"]
+    assert pass2[-3:-1] == ["-t", "10.000000"]
 
 
 def test_quality_gate_resolution_rejection_cleans_up(
