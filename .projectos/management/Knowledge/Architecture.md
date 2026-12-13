@@ -18,7 +18,7 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
   - `--generate COUNT` generates N reels and exits
   - `--analytics [--analytics-days N]` prints a `PerformanceAnalyzer` report (default 7 days; `main.py:82-89`)
   - `--version` prints the version and exits (`main.py:133-136`)
-- Config loads through `get_config_instance()`. Any exception exits with code 1. **Verified** (`main.py:139-145`). If DB setup fails, the process also exits 1. **Verified** (`main.py:32-41`)
+- Config loads through `get_config_instance()`. Any exception exits with code 1. **Verified** (`main.py:139-145`). Startup calls `ensure_runtime_dirs(config)` (creating configured output roots without creating `asset_root`) before running work on both `--render-local` and normal paths (BOT-031). If DB setup fails, the process also exits 1. **Verified** (`main.py:32-41`)
 - `start_bot.sh`, `install.sh`, `quick_setup.py`, `setup_credentials.py` and `validate_deployment.py` are root-level launch, setup and check scripts. **Inferred** from their names only; not read.
 
 ### Components (`src/`)
@@ -45,7 +45,7 @@ This document maps the current code (checked in `BOT-012` on 2026-12-04) and rec
 ### Database
 
 - SQLAlchemy with SQLite at `sqlite:///./database/bot.db`. The URL is hardcoded in code, and the relative path resolves against the process working directory. **Verified** (`src/database/__init__.py:8`)
-- `init_db()` turns on WAL mode and creates tables with `Base.metadata.create_all`. **Verified** (`src/database/__init__.py:11-23`)
+- `init_db()` creates any missing parent directory for file-backed SQLite URLs (BOT-031), turns on WAL mode, creates tables with `Base.metadata.create_all`, and runs pending Alembic migrations. **Verified** (`src/database/__init__.py`)
 - `get_session()` with no argument reuses one process-wide engine/sessionmaker, created lazily and thread-safely by `get_engine()`, which runs `init_db()` (create_all + migrations) once per process. `main.py` `setup_database()` initialises it at startup. **Verified** (BOT-008).
 - Models are in `src/database/models.py` (Video, Music, Quote, GeneratedReel, ScheduledPost, PublishedPost, PostMetrics, ContentCalendar, ScheduleConfig, Job, AgentLog). Repositories are in `src/database/repositories.py`. **Verified**
 - `config/config.yaml:155-156` declares `database.url` with the same value, but nothing in `src/` or `main.py` reads it. **Verified** by grep

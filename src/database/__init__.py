@@ -4,6 +4,7 @@ import threading
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker, Session
 
 from src.database.models import Base
@@ -16,13 +17,27 @@ _SessionLocal = None
 _engine_lock = threading.Lock()
 
 
+def _ensure_sqlite_parent_dir(database_url: str) -> None:
+    """Create the parent directory for file-backed SQLite URLs if missing (BOT-031)."""
+    url = make_url(database_url)
+    if url.get_backend_name() != "sqlite":
+        return
+
+    db = url.database
+    if not db or db == ":memory:" or db.startswith("file:"):
+        return
+
+    Path(db).expanduser().parent.mkdir(parents=True, exist_ok=True)
+
+
 def init_db(database_url: str = DATABASE_URL, run_pending_migrations: bool = True):
     """Initialize database with all tables and bring the schema up to date.
 
-    Creates any missing tables, then runs the non-destructive Alembic
-    migration chain (adds new columns to existing tables). Never drops or
-    rewrites existing data.
+    Creates any missing parent directory for file-backed SQLite URLs, creates
+    any missing tables, then runs the non-destructive Alembic migration chain
+    (adds new columns to existing tables). Never drops or rewrites existing data.
     """
+    _ensure_sqlite_parent_dir(database_url)
     engine = create_engine(database_url, connect_args={"check_same_thread": False})
 
     # Enable WAL mode for SQLite (better concurrency)
