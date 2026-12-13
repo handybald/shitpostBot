@@ -2,7 +2,8 @@
 
 Validates a ``ContentPlan``, renders through the local Remotion project into a
 staging file under ``output_root``, masters audio to -14 LUFS / <= -1.0 dBTP
-with two-pass ``loudnorm`` while losslessly copying video (``-c:v copy``),
+with two-pass ``loudnorm`` capped to the frame-aligned plan duration while
+losslessly copying video (``-c:v copy``),
 enforces the T9 ``validate_reel`` hard quality gate, and atomically promotes
 the final MP4 and deterministic metadata sidecar only on pass. Per DEC-042, a
 local background music track is required for every local render.
@@ -371,8 +372,9 @@ def _master_audio(
     staging_mastered: Path,
     config: Config | None,
     timeout_s: float,
+    duration_sec: float,
 ) -> None:
-    """Run two-pass FFmpeg EBU R128 loudnorm mastering with lossless video copy."""
+    """Master with two-pass loudnorm and lossless video copy, capped to duration_sec."""
     try:
         ffmpeg = resolve_executable("ffmpeg", config)
     except ExecutableNotFoundError as exc:
@@ -388,6 +390,8 @@ def _master_audio(
         ffmpeg,
         "-hide_banner",
         "-nostats",
+        "-t",
+        f"{duration_sec:.6f}",
         "-i",
         str(staging_render),
         "-map",
@@ -443,6 +447,8 @@ def _master_audio(
         "-hide_banner",
         "-nostats",
         "-y",
+        "-t",
+        f"{duration_sec:.6f}",
         "-i",
         str(staging_render),
         "-map",
@@ -461,6 +467,8 @@ def _master_audio(
         AUDIO_BITRATE,
         "-movflags",
         "+faststart",
+        "-t",
+        f"{duration_sec:.6f}",
         str(staging_mastered),
     ]
 
@@ -616,6 +624,7 @@ def render_plan(
             staging_mastered=staging_mastered,
             config=config,
             timeout_s=ffmpeg_timeout_s,
+            duration_sec=_sec_to_frame(normalized_plan.duration_sec) / _FPS,
         )
 
         gate = validate_reel(
