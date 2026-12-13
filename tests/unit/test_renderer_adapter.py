@@ -304,7 +304,9 @@ def test_happy_path_serialization_argv_mastering_and_promotion(
     # Verify props JSON and Remotion CLI argv
     node_entries = _read_jsonl(render_env["node_log"])
     assert len(node_entries) == 1
-    assert node_entries[0]["props"] == {"plan": expected_plan_dump}
+    # captions is always sent (empty when there is no voiceover) so the Remotion
+    # fixture defaultProps captions never leak into real renders.
+    assert node_entries[0]["props"] == {"plan": expected_plan_dump, "captions": []}
 
     node_argv = node_entries[0]["argv"]
     assert node_argv[0] == str(render_env["fake_node"])

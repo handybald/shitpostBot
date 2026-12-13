@@ -598,7 +598,10 @@ def render_plan(
     try:
         props_payload: dict[str, Any] = {
             "plan": props_plan,
-            **({"captions": captions} if captions else {}),
+            # Always send captions: Remotion merges input props over the
+            # composition's fixture defaultProps, so omitting the key would
+            # render the smoke-fixture captions into real reels.
+            "captions": captions or [],
         }
         try:
             staging_props.write_text(
