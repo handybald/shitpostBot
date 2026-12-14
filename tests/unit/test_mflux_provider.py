@@ -23,7 +23,7 @@ from src.assets import (
 )
 from src.utils.config_loader import CONFIG_PATH, Config, load_config
 from src.utils.executables import ExecutableNotFoundError
-from tests.unit.test_asset_providers import _make_plan, _make_scene
+from tests.unit.test_asset_providers import _make_plan, _make_scene, _write_png
 
 
 @pytest.fixture
@@ -437,14 +437,18 @@ def test_oserror_and_preserve_existing_output(tmp_path, fake_bin, monkeypatch):
     scene = _make_scene()
     existing = p.acquire(scene)
     before = existing.path.read_bytes()
+    sidecar = Path(existing.metadata["sidecar_path"])
+    sidecar_before = sidecar.read_bytes()
 
     def fail(*args, **kwargs):
         raise OSError("cannot execute")
 
     monkeypatch.setattr("src.assets.mflux_provider.subprocess.run", fail)
     with pytest.raises(MFluxExecutionError, match="tools.mflux_bin"):
-        p.acquire(scene)
+        p.acquire(scene, regenerate=True)
     assert existing.path.read_bytes() == before
+    assert sidecar.read_bytes() == sidecar_before
+    assert not list(existing.path.parent.glob("*.bak"))
 
 
 def test_atomic_sidecar_failure_removes_temporary_file(tmp_path, fake_bin, monkeypatch):
@@ -498,3 +502,287 @@ def test_rechecks_containment_after_subprocess(tmp_path, fake_bin):
         p.acquire(_make_scene())
     assert external.read_bytes() == b"untouched"
     assert not list(p.asset_root.rglob("*.json"))
+
+
+def _call_count(binary: Path) -> int:
+    calls_file = binary.with_suffix(".calls")
+    if not calls_file.exists():
+        return 0
+    return len(calls_file.read_text(encoding="utf-8").splitlines())
+
+
+def test_reuse_skips_subprocess_and_executable_lookup(tmp_path, fake_bin):
+    binary = fake_bin("Path(__file__).with_suffix('.calls').open('a').write('x\\n')\n")
+    p = provider(tmp_path, binary, width=90, height=160)
+    scene = _make_scene(
+        visual_prompt="neon rooftop rain, vertical 9:16",
+        asset_source="mflux",
+    )
+
+    first = p.acquire(scene, seed=42, plan_id="plan-reuse")
+    assert _call_count(binary) == 1
+    assert first.metadata["reused"] is False
+    sidecar = Path(first.metadata["sidecar_path"])
+    sidecar_before = sidecar.read_bytes()
+
+    second = p.acquire(scene, seed=42, plan_id="plan-reuse")
+    assert _call_count(binary) == 1
+    assert second.path == first.path
+    assert second.relative_path == first.relative_path
+    assert (second.width, second.height) == (first.width, first.height)
+    assert second.metadata["reused"] is True
+    assert sidecar.read_bytes() == sidecar_before
+
+    # Reuse must succeed even when tools.mflux_bin points to a missing binary.
+    p_missing_bin = provider(
+        tmp_path, tmp_path / "missing-mflux", width=90, height=160
+    )
+    third = p_missing_bin.acquire(scene, seed=42, plan_id="plan-reuse")
+    assert _call_count(binary) == 1
+    assert third.path == first.path
+    assert third.relative_path == first.relative_path
+    assert (third.width, third.height) == (first.width, first.height)
+    assert third.metadata["reused"] is True
+
+
+def test_input_changes_regenerate_at_new_paths(tmp_path, fake_bin):
+    binary = fake_bin("Path(__file__).with_suffix('.calls').open('a').write('x\\n')\n")
+    base_provider = provider(tmp_path, binary, width=90, height=160)
+    scene = _make_scene(
+        visual_prompt="rainy alley",
+        asset_source="mflux",
+    )
+
+    results = [
+        base_provider.acquire(scene, seed=10, width=90, height=160, plan_id="p1"),
+        base_provider.acquire(
+            scene.model_copy(update={"visual_prompt": "sunny rooftop"}),
+            seed=10,
+            width=90,
+            height=160,
+            plan_id="p1",
+        ),
+        base_provider.acquire(
+            scene.model_copy(update={"negative_prompt": "blurry"}),
+            seed=10,
+            width=90,
+            height=160,
+            plan_id="p1",
+        ),
+        base_provider.acquire(scene, seed=11, width=90, height=160, plan_id="p1"),
+        base_provider.acquire(scene, seed=10, width=96, height=160, plan_id="p1"),
+        base_provider.acquire(scene, seed=10, width=90, height=180, plan_id="p1"),
+        provider(tmp_path, binary, width=90, height=160, steps=8).acquire(
+            scene, seed=10, width=90, height=160, plan_id="p1"
+        ),
+        provider(tmp_path, binary, width=90, height=160, model="dev").acquire(
+            scene, seed=10, width=90, height=160, plan_id="p1"
+        ),
+        provider(tmp_path, binary, width=90, height=160, quantize=8).acquire(
+            scene, seed=10, width=90, height=160, plan_id="p1"
+        ),
+    ]
+
+    assert _call_count(binary) == len(results)
+    assert all(res.metadata["reused"] is False for res in results)
+    assert len({res.path for res in results}) == len(results)
+
+
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "corrupt_png",
+        "empty_png",
+        "non_portrait_png",
+        "missing_sidecar",
+        "corrupt_sidecar",
+        "mismatched_prompt",
+        "mismatched_width",
+        "mismatched_output_path",
+    ],
+)
+def test_invalid_cache_regenerates_in_place(tmp_path, fake_bin, corruption):
+    binary = fake_bin(
+        "Path(__file__).with_suffix('.calls').open('a').write('x\\n')\n"
+        "if out.exists():\n"
+        "    out = out.with_name(out.stem + '_1' + out.suffix)\n"
+    )
+    p = provider(tmp_path, binary, width=90, height=160)
+    scene = _make_scene(asset_source="mflux")
+
+    first = p.acquire(scene, seed=7, plan_id="plan-invalid")
+    assert _call_count(binary) == 1
+    sidecar = Path(first.metadata["sidecar_path"])
+
+    if corruption == "corrupt_png":
+        first.path.write_bytes(b"not a png")
+    elif corruption == "empty_png":
+        first.path.write_bytes(b"")
+    elif corruption == "non_portrait_png":
+        _write_png(first.path, 160, 90)
+    elif corruption == "missing_sidecar":
+        sidecar.unlink()
+    elif corruption == "corrupt_sidecar":
+        sidecar.write_text("{not valid json", encoding="utf-8")
+    elif corruption == "mismatched_prompt":
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+        payload["prompt"] = "different prompt"
+        sidecar.write_text(json.dumps(payload), encoding="utf-8")
+    elif corruption == "mismatched_width":
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+        payload["width"] = first.width + 8
+        sidecar.write_text(json.dumps(payload), encoding="utf-8")
+    elif corruption == "mismatched_output_path":
+        payload = json.loads(sidecar.read_text(encoding="utf-8"))
+        payload["output_path"] = "mflux/other.png"
+        sidecar.write_text(json.dumps(payload), encoding="utf-8")
+
+    second = p.acquire(scene, seed=7, plan_id="plan-invalid")
+    assert _call_count(binary) == 2
+    assert second.path == first.path
+    assert second.metadata["reused"] is False
+    assert (second.width, second.height) == (90, 160)
+    assert {entry.name for entry in first.path.parent.iterdir()} == {
+        first.path.name,
+        sidecar.name,
+    }
+
+    third = p.acquire(scene, seed=7, plan_id="plan-invalid")
+    assert _call_count(binary) == 2
+    assert third.path == first.path
+    assert third.metadata["reused"] is True
+
+
+def test_regenerate_true_overwrites_canonical_path_without_suffix(tmp_path, fake_bin):
+    # Simulate real mflux-generate behaviour: if --output already exists, write *_1.png.
+    # Also vary pixel bytes per invocation so we prove the canonical file was regenerated.
+    binary = fake_bin(
+        """calls_file = Path(__file__).with_suffix('.calls')
+calls_file.open('a').write('x\\n')
+n = len(calls_file.read_text().splitlines())
+if out.exists():
+    out = out.with_name(out.stem + '_1' + out.suffix)
+w, h = int(arg('--width')), int(arg('--height'))
+def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+pixel = bytes([n & 0xFF, 0, 0])
+out.write_bytes(
+    b'\\x89PNG\\r\\n\\x1a\\n'
+    + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+    + chunk(b'IDAT', zlib.compress((b'\\x00' + pixel * w) * h))
+    + chunk(b'IEND', b'')
+)
+""",
+        render=False,
+    )
+    p = provider(tmp_path, binary, width=90, height=160)
+    scene = _make_scene(asset_source="mflux")
+
+    first = p.acquire(scene, seed=5, plan_id="plan-regen")
+    assert _call_count(binary) == 1
+    assert first.metadata["reused"] is False
+    first_bytes = first.path.read_bytes()
+    sidecar = Path(first.metadata["sidecar_path"])
+
+    second = p.acquire(scene, seed=5, plan_id="plan-regen", regenerate=True)
+    assert _call_count(binary) == 2
+    assert second.path == first.path
+    assert second.metadata["reused"] is False
+    assert second.path.read_bytes() != first_bytes
+    assert {entry.name for entry in first.path.parent.iterdir()} == {
+        first.path.name,
+        sidecar.name,
+    }
+
+
+def test_regenerate_failure_preserves_existing_png_and_sidecar(tmp_path, fake_bin):
+    binary = fake_bin(
+        """fail_flag = Path(__file__).with_suffix('.fail')
+if fail_flag.exists():
+    out.write_bytes(b'partial-corrupt')
+    sys.stderr.write('simulated mflux crash')
+    sys.exit(1)
+"""
+    )
+    p = provider(tmp_path, binary, width=90, height=160)
+    scene = _make_scene(asset_source="mflux")
+
+    first = p.acquire(scene, seed=3, plan_id="plan-keep")
+    sidecar = Path(first.metadata["sidecar_path"])
+    png_before = first.path.read_bytes()
+    sidecar_before = sidecar.read_bytes()
+
+    binary.with_suffix(".fail").touch()
+    with pytest.raises(MFluxExecutionError, match="exit code 1"):
+        p.acquire(scene, seed=3, plan_id="plan-keep", regenerate=True)
+
+    assert first.path.read_bytes() == png_before
+    assert sidecar.read_bytes() == sidecar_before
+    assert {entry.name for entry in first.path.parent.iterdir()} == {
+        first.path.name,
+        sidecar.name,
+    }
+
+
+@pytest.mark.parametrize("bad_value", [1, 0, "true", None])
+def test_invalid_regenerate_type_raises_validation_error(tmp_path, bad_value):
+    with pytest.raises(AssetValidationError, match="regenerate"):
+        MFluxImageProvider(tmp_path, config=Config({})).acquire(
+            _make_scene(), regenerate=bad_value
+        )
+
+
+def test_registry_regenerate_forwarding(tmp_path, fake_bin):
+    root = tmp_path / "assets"
+    binary = fake_bin("Path(__file__).with_suffix('.calls').open('a').write('x\\n')\n")
+    registry = create_default_registry(
+        asset_root=root, config=Config({"tools": {"mflux_bin": str(binary)}})
+    )
+    plan = _make_plan(root)
+
+    # First plan acquisition runs mflux once per scene; second reuses both.
+    first_assets = registry.acquire_for_plan(plan)
+    assert _call_count(binary) == 2
+    assert all(asset.metadata["reused"] is False for asset in first_assets)
+
+    second_assets = registry.acquire_for_plan(plan)
+    assert _call_count(binary) == 2
+    assert all(asset.metadata["reused"] is True for asset in second_assets)
+
+    # regenerate=True forwards through to mflux.
+    regen_assets = registry.acquire_for_plan(plan, regenerate=True)
+    assert _call_count(binary) == 4
+    assert all(asset.metadata["reused"] is False for asset in regen_assets)
+
+    # Providers without regenerate kwarg (fake and local) continue to work.
+    assert len(registry.acquire_for_plan(plan, provider_override="fake", regenerate=True)) == 2
+
+    local_img = _write_png(root / "images" / "still.png", 90, 160)
+    local_plan_dict = plan.model_dump(mode="json")
+    for scene_dict in local_plan_dict["scenes"]:
+        scene_dict["asset_source"] = "local"
+        scene_dict["asset_path"] = local_img.relative_to(root).as_posix()
+    local_plan = type(plan).validate_with_asset_root(local_plan_dict, root)
+    assert len(registry.acquire_for_plan(local_plan, provider_override="local", regenerate=True)) == 2
+
+    # Custom **kwargs provider receives regenerate=True only when requested.
+    seen_kwargs: list[dict[str, object]] = []
+
+    class Custom:
+        name = "custom"
+
+        def acquire(self, scene, **kwargs):
+            seen_kwargs.append(dict(kwargs))
+            return kwargs
+
+    custom_registry = AssetProviderRegistry({"custom": Custom()})
+    custom_registry.acquire_for_scene(
+        plan.scenes[0], provider_name="custom", plan_id=plan.plan_id
+    )
+    assert "regenerate" not in seen_kwargs[-1]
+    assert seen_kwargs[-1]["plan_id"] == plan.plan_id
+
+    custom_registry.acquire_for_scene(
+        plan.scenes[0], provider_name="custom", plan_id=plan.plan_id, regenerate=True
+    )
+    assert seen_kwargs[-1]["regenerate"] is True

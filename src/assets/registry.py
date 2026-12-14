@@ -28,6 +28,18 @@ from src.utils.config_loader import Config
 KNOWN_UNCONFIGURED_SOURCES: frozenset[str] = frozenset(get_args(AssetSource))
 
 
+def _accepts_kwarg(func: object, name: str) -> bool:
+    """Return True if callable ``func`` accepts keyword argument ``name``."""
+    parameters = inspect.signature(func).parameters
+    param = parameters.get(name)
+    if param is not None and param.kind in (
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY,
+    ):
+        return True
+    return any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+
+
 class AssetProviderRegistry:
     """Strict name-to-provider registry with zero silent fallbacks (DEC-033 / DEC-037)."""
 
@@ -89,17 +101,16 @@ class AssetProviderRegistry:
         height: int = VIDEO_HEIGHT,
         provider_name: Optional[str] = None,
         plan_id: Optional[str] = None,
+        regenerate: bool = False,
     ) -> ResolvedAsset:
         """Acquire the asset for ``scene`` using ``provider_name`` or ``scene.asset_source``."""
         target = provider_name if provider_name is not None else scene.asset_source
         provider = self.get(target)
-        extra = {}
-        if plan_id is not None:
-            parameters = inspect.signature(provider.acquire).parameters
-            if "plan_id" in parameters or any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()
-            ):
-                extra["plan_id"] = plan_id
+        extra: dict[str, object] = {}
+        if plan_id is not None and _accepts_kwarg(provider.acquire, "plan_id"):
+            extra["plan_id"] = plan_id
+        if regenerate and _accepts_kwarg(provider.acquire, "regenerate"):
+            extra["regenerate"] = True
         return provider.acquire(
             scene,
             output_dir=output_dir,
@@ -115,6 +126,7 @@ class AssetProviderRegistry:
         *,
         output_dir: Optional[Path] = None,
         provider_override: Optional[str] = None,
+        regenerate: bool = False,
     ) -> list[ResolvedAsset]:
         """Acquire assets for every scene in ``plan`` in timeline order."""
         return [
@@ -126,6 +138,7 @@ class AssetProviderRegistry:
                 height=plan.height,
                 provider_name=provider_override,
                 plan_id=plan.plan_id,
+                regenerate=regenerate,
             )
             for scene in plan.scenes
         ]

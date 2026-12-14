@@ -268,6 +268,7 @@ def _execute_single_plan(
     manifest: dict[str, Any],
     manifest_path: Path,
     asset_provider: str | None,
+    regenerate_assets: bool = False,
     config: Config | None,
     resolved_asset_root: Path,
     resolved_output_root: Path,
@@ -281,7 +282,9 @@ def _execute_single_plan(
     plans_map: dict[str, Any] = manifest["plans"]
     existing_entry = plans_map.get(plan.plan_id)
 
-    skipped_path = _should_skip_plan(existing_entry, plan_sha256)
+    skipped_path = (
+        None if regenerate_assets else _should_skip_plan(existing_entry, plan_sha256)
+    )
     if skipped_path is not None:
         _log_event(
             logging.INFO,
@@ -342,6 +345,7 @@ def _execute_single_plan(
                 height=plan.height,
                 provider_name=asset_provider,
                 plan_id=plan.plan_id,
+                regenerate=regenerate_assets,
             )
             if resolved.relative_path is None:
                 raise AssetValidationError(
@@ -364,6 +368,9 @@ def _execute_single_plan(
             return
 
         resolved_seed = resolved.seed if resolved.seed is not None else plan.seed
+        asset_status = (
+            "asset_reused" if resolved.metadata.get("reused") is True else "asset_ready"
+        )
         _log_event(
             logging.INFO,
             "scene_asset",
@@ -371,7 +378,7 @@ def _execute_single_plan(
             scene_id=scene.scene_id,
             provider=resolved.provider,
             seed=resolved_seed,
-            status="asset_ready",
+            status=asset_status,
             output_path=str(resolved.path),
         )
         resolved_assets.append(resolved)
@@ -439,6 +446,7 @@ def run_render_local(
     language: str = "en",
     manifest_path: Path | str | None = None,
     asset_provider: str | None = None,
+    regenerate_assets: bool = False,
     config: Config | None = None,
     asset_root: Path | str | None = None,
     output_root: Path | str | None = None,
@@ -566,6 +574,7 @@ def run_render_local(
                 manifest=manifest,
                 manifest_path=resolved_manifest_path,
                 asset_provider=asset_provider,
+                regenerate_assets=regenerate_assets,
                 config=config,
                 resolved_asset_root=resolved_asset_root,
                 resolved_output_root=resolved_output_root,
@@ -655,6 +664,7 @@ def run_render_local(
                 manifest=manifest,
                 manifest_path=resolved_manifest_path,
                 asset_provider=asset_provider,
+                regenerate_assets=regenerate_assets,
                 config=config,
                 resolved_asset_root=resolved_asset_root,
                 resolved_output_root=resolved_output_root,

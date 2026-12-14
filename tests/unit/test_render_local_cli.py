@@ -718,6 +718,7 @@ def test_count_mode_persists_plans_and_handles_generator_errors(
         ["--plans", "a.json"],
         ["--manifest", "manifest.json"],
         ["--asset-provider", "fake"],
+        ["--regenerate-assets"],
         ["--render-local", "--plans", "a.json", "--generate", "1"],
     ],
     ids=[
@@ -730,6 +731,7 @@ def test_count_mode_persists_plans_and_handles_generator_errors(
         "plans-without-render-local",
         "manifest-without-render-local",
         "provider-without-render-local",
+        "regenerate-assets-without-render-local",
         "render-local-with-generate",
     ],
 )
@@ -1159,3 +1161,172 @@ def test_services_package_lazy_exports_preserve_backwards_compatibility() -> Non
         assert expected in dir(services_pkg)
     with pytest.raises(AttributeError):
         getattr(services_pkg, "NonExistentService")
+
+
+def _make_fake_mflux_bin(tmp_path: Path) -> tuple[Path, Path]:
+    """Create a stdlib-only fake mflux executable that counts calls and mimics *_1.png suffixing."""
+    binary = tmp_path / "fake-mflux"
+    calls_file = binary.with_suffix(".calls")
+    binary.write_text(
+        f"#!{sys.executable}\n"
+        + """import os, struct, sys, zlib
+from pathlib import Path
+
+assert os.environ.get('HF_HUB_OFFLINE') == '1'
+assert os.environ.get('TRANSFORMERS_OFFLINE') == '1'
+
+args = sys.argv[1:]
+def arg(name):
+    return args[args.index(name) + 1]
+
+calls_file = Path(__file__).with_suffix('.calls')
+with calls_file.open('a', encoding='utf-8') as handle:
+    handle.write(arg('--output') + '\\n')
+
+out = Path(arg('--output'))
+if out.exists():
+    out = out.with_name(out.stem + '_1' + out.suffix)
+
+w, h = int(arg('--width')), int(arg('--height'))
+def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+
+out.write_bytes(
+    b'\\x89PNG\\r\\n\\x1a\\n'
+    + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+    + chunk(b'IDAT', zlib.compress((b'\\x00' + b'\\x00\\x00\\x00' * w) * h, level=1))
+    + chunk(b'IEND', b'')
+)
+""",
+        encoding="utf-8",
+    )
+    binary.chmod(0o755)
+    return binary, calls_file
+
+
+def test_render_local_reuses_mflux_assets_and_regenerate_assets_forces_rerender(
+    local_env: dict[str, Any],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Criterion 6: run_render_local reuses mflux assets across runs; regenerate_assets=True forces regeneration and re-render."""
+    fake_mflux, calls_file = _make_fake_mflux_bin(tmp_path)
+    config = Config(
+        {
+            "paths": {
+                "asset_root": str(local_env["assets_dir"]),
+                "output_root": str(local_env["out_dir"]),
+            },
+            "tools": {"mflux_bin": str(fake_mflux)},
+        }
+    )
+    plan_file = _write_plan_file(
+        local_env["plans_dir"] / "mflux_reuse.json",
+        _make_plan_dict(plan_id="plan-mflux-reuse", seed=42, asset_source="mflux"),
+    )
+
+    # Run 1: renderer fails after assets are generated, so Run 2 reaches asset acquisition.
+    run1_rendered: list[ContentPlan] = []
+    exit_1 = run_render_local(
+        plan_paths=[plan_file],
+        manifest_path=local_env["manifest_path"],
+        asset_provider="mflux",
+        config=config,
+        asset_root=local_env["assets_dir"],
+        output_root=local_env["out_dir"],
+        render_fn=_make_fake_renderer(
+            fail_map={"plan-mflux-reuse": RenderError("first render fails")},
+            recorded_plans=run1_rendered,
+        ),
+    )
+    assert exit_1 == 1
+    assert len(run1_rendered) == 1
+    assert len(calls_file.read_text(encoding="utf-8").splitlines()) == 2
+
+    # Run 2: same plan, renderer succeeds -> zero new mflux invocations (both scenes reused).
+    run2_rendered: list[ContentPlan] = []
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="src.rendering.local_runner"):
+        exit_2 = run_render_local(
+            plan_paths=[plan_file],
+            manifest_path=local_env["manifest_path"],
+            asset_provider="mflux",
+            config=config,
+            asset_root=local_env["assets_dir"],
+            output_root=local_env["out_dir"],
+            render_fn=_make_fake_renderer(recorded_plans=run2_rendered),
+        )
+    assert exit_2 == 0
+    assert len(run2_rendered) == 1
+    assert len(calls_file.read_text(encoding="utf-8").splitlines()) == 2
+    scene_logs_run2 = [
+        rec
+        for rec in caplog.records
+        if rec.name == "src.rendering.local_runner" and rec.scene_id is not None
+    ]
+    assert [rec.status for rec in scene_logs_run2] == ["asset_reused", "asset_reused"]
+
+    manifest_after_run2 = json.loads(local_env["manifest_path"].read_text(encoding="utf-8"))
+    assert manifest_after_run2["plans"]["plan-mflux-reuse"]["status"] == "succeeded"
+    assert manifest_after_run2["plans"]["plan-mflux-reuse"]["attempts"] == 2
+
+    # Run 3: regenerate_assets=True must NOT skip the succeeded plan and invokes mflux once per scene.
+    run3_rendered: list[ContentPlan] = []
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="src.rendering.local_runner"):
+        exit_3 = run_render_local(
+            plan_paths=[plan_file],
+            manifest_path=local_env["manifest_path"],
+            asset_provider="mflux",
+            regenerate_assets=True,
+            config=config,
+            asset_root=local_env["assets_dir"],
+            output_root=local_env["out_dir"],
+            render_fn=_make_fake_renderer(recorded_plans=run3_rendered),
+        )
+    assert exit_3 == 0
+    assert len(run3_rendered) == 1
+    assert len(calls_file.read_text(encoding="utf-8").splitlines()) == 4
+    scene_logs_run3 = [
+        rec
+        for rec in caplog.records
+        if rec.name == "src.rendering.local_runner" and rec.scene_id is not None
+    ]
+    assert [rec.status for rec in scene_logs_run3] == ["asset_ready", "asset_ready"]
+
+    manifest_after_run3 = json.loads(local_env["manifest_path"].read_text(encoding="utf-8"))
+    assert manifest_after_run3["plans"]["plan-mflux-reuse"]["status"] == "succeeded"
+    assert manifest_after_run3["plans"]["plan-mflux-reuse"]["attempts"] == 3
+
+    mflux_dir = local_env["assets_dir"] / "mflux"
+    assert not list(mflux_dir.glob("*_1.png"))
+    assert not list(mflux_dir.glob("*.bak"))
+
+
+def test_cli_passes_regenerate_assets_to_run_render_local(
+    local_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Criterion 5: --regenerate-assets passes regenerate_assets=True to run_render_local."""
+    plan_file = _write_plan_file(
+        local_env["plans_dir"] / "cli_regen.json",
+        _make_plan_dict(plan_id="plan-cli-regen", seed=7),
+    )
+    captured: list[dict[str, Any]] = []
+
+    def _fake_run_render_local(**kwargs: Any) -> int:
+        captured.append(kwargs)
+        return 0
+
+    monkeypatch.setattr(main, "get_config_instance", lambda: local_env["config"])
+    monkeypatch.setattr("src.rendering.local_runner.run_render_local", _fake_run_render_local)
+
+    with pytest.raises(SystemExit) as exc_true:
+        main.main(["--render-local", "--plans", str(plan_file), "--regenerate-assets"])
+    assert exc_true.value.code == 0
+    assert captured[-1]["regenerate_assets"] is True
+
+    with pytest.raises(SystemExit) as exc_false:
+        main.main(["--render-local", "--plans", str(plan_file)])
+    assert exc_false.value.code == 0
+    assert captured[-1]["regenerate_assets"] is False
