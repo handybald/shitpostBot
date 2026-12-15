@@ -413,10 +413,9 @@ def _build_invalid_schema_payload(case: str) -> dict[str, Any]:
             ],
         )
     if case == "too_few_scenes":
-        return _make_plan_payload(
-            duration_sec=12.0,
-            scenes=[_make_scene("s1", 0.0, 12.0)],
-        )
+        payload = _make_plan_payload()
+        payload["scenes"] = []
+        return payload
     if case == "timeline_gap":
         return _make_plan_payload(
             duration_sec=12.0,
@@ -603,7 +602,7 @@ def test_invalid_constructor_max_retries_raises_value_error(bad_retries: Any) ->
         {"target_duration_sec": 20.0},
         {"target_duration_sec": float("nan")},
         {"target_duration_sec": True},
-        {"scene_count": 1},
+        {"scene_count": 0},
         {"scene_count": 5},
         {"scene_count": True},
         {"default_asset_source": "pexels"},
@@ -658,3 +657,30 @@ def test_no_real_network_blocks_requests_urllib_and_httpx() -> None:
 
     with pytest.raises(AssertionError, match="httpx"):
         asyncio.run(_async_request())
+
+
+@pytest.mark.parametrize("invalid", ["missing_words", "multi_scene", "default_style", "overlay"])
+def test_single_shot_retries_and_prompt(tmp_path, invalid):
+    payload = _make_plan_payload(duration_sec=10, scenes=[_make_scene(
+        "single", 0, 10, asset_source="ai_video", motion_preset="static", on_screen_text=None)])
+    payload.update(caption_style="edit", punchline_words=["OPEN", "THE", "THROTTLE."])
+    bad = json.loads(json.dumps(payload))
+    if invalid == "missing_words": bad.pop("punchline_words")
+    if invalid == "multi_scene": bad = _make_plan_payload()
+    if invalid == "default_style": bad["caption_style"] = "default"
+    if invalid == "overlay": bad["scenes"][0]["on_screen_text"] = "Wrong overlay"
+    client = _FakeGeminiClient([_FakeResponse(json.dumps(bad)), _FakeResponse(json.dumps(payload))])
+    generator = GeminiContentGenerator(client=client, asset_root=tmp_path)
+    plan = generator.generate_single_shot_plan()
+    assert len(plan.scenes) == 1 and plan.caption_style == "edit"
+    assert len(client.models.calls) == 2
+    prompt = client.models.calls[0]["contents"]
+    for phrase in ("one continuous shot", "explicit camera move", "No on-screen text, no gauges, no logos.", '"ai_video"'):
+        assert phrase in prompt
+
+
+def test_default_planner_retains_multi_scene_prompt(tmp_path):
+    client = _FakeGeminiClient([_FakeResponse(json.dumps(_make_plan_payload()))])
+    GeminiContentGenerator(client=client, asset_root=tmp_path).generate_content_plan()
+    assert "between 2 and 4 ordered scenes" in client.models.calls[0]["contents"]
+    assert '"caption_style": "default"' in client.models.calls[0]["contents"]

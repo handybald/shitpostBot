@@ -187,9 +187,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--regenerate-assets",
         action="store_true",
-        help="Force regeneration of generated (mflux) scene assets instead of reusing cached ones (requires --render-local)"
+        help="Force regeneration of generated scene assets instead of reusing cached ones (requires --render-local)"
     )
 
+    parser.add_argument("--allow-paid-video", action="store_true",
+                        help="Allow paid cloud ai_video API calls subject to per-video cost cap (requires --render-local)")
     args = parser.parse_args(argv)
 
     # Validate --render-local flag combinations before any side effects
@@ -201,6 +203,7 @@ def main(argv: list[str] | None = None) -> None:
         or args.theme is not None
         or args.language is not None
         or args.regenerate_assets
+        or args.allow_paid_video
     )
     if args.render_local:
         if args.generate is not None or args.analytics:
@@ -214,7 +217,7 @@ def main(argv: list[str] | None = None) -> None:
     elif local_only_flags:
         parser.error(
             "--count, --plans, --manifest, --asset-provider, --theme, --language, "
-            "and --regenerate-assets require --render-local"
+            "--regenerate-assets and --allow-paid-video require --render-local"
         )
 
     # Check version
@@ -248,6 +251,7 @@ def main(argv: list[str] | None = None) -> None:
                 manifest_path=Path(args.manifest) if args.manifest is not None else None,
                 asset_provider=args.asset_provider,
                 regenerate_assets=args.regenerate_assets,
+                allow_paid_video=args.allow_paid_video,
                 config=config,
             )
         except KeyboardInterrupt:

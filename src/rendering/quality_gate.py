@@ -1,4 +1,4 @@
-"""Hard ffprobe and EBU R128 loudness quality gate for rendered reels."""
+"""Strict ffprobe/EBU R128 gate for music or embedded audio (DEC-042 / DEC-130)."""
 
 from __future__ import annotations
 
@@ -172,7 +172,7 @@ def validate_reel(
     """Run hard pass/fail ffprobe and EBU R128 loudness checks on a rendered reel.
 
     Every violation fails the gate and is logged at ERROR level. Silence (-inf LUFS)
-    fails the loudness check (DEC-042).
+    fails the loudness check (DEC-042 / DEC-130).
     """
     path = Path(video_path)
     violations: list[str] = []

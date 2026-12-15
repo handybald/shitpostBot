@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any, Optional, get_args
 
 from src.content_plan.models import (
+    CaptionStyle,
+    MAX_PUNCHLINE_WORDS,
     AssetSource,
     ColorGrade,
     ContentPlan,
@@ -37,6 +39,7 @@ from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+ALLOWED_CAPTION_STYLES: tuple[str, ...] = get_args(CaptionStyle)
 ALLOWED_LANGUAGES: tuple[str, ...] = get_args(Language)
 ALLOWED_ASSET_SOURCES: tuple[str, ...] = get_args(AssetSource)
 ALLOWED_MOTION_PRESETS: tuple[str, ...] = get_args(MotionPreset)
@@ -172,6 +175,17 @@ class GeminiContentGenerator:
             self.genai_client = None
             self.client = None
 
+    def generate_single_shot_plan(self, theme=None, language="en", *,
+                                  style="redpill_motivational", target_duration_sec=10.0,
+                                  default_asset_source="ai_video", seed=None, plan_id=None,
+                                  max_retries=None, asset_root=None) -> ContentPlan:
+        return self.generate_content_plan(
+            theme, language, style=style, target_duration_sec=target_duration_sec,
+            default_asset_source=default_asset_source, seed=seed, plan_id=plan_id,
+            max_retries=max_retries, asset_root=asset_root, single_shot=True,
+            scene_count=1, caption_style="edit",
+        )
+
     def generate_content_plan(
         self,
         theme: Optional[str] = None,
@@ -180,6 +194,8 @@ class GeminiContentGenerator:
         style: str = "redpill_motivational",
         target_duration_sec: float = 12.0,
         scene_count: Optional[int] = None,
+        caption_style: Optional[CaptionStyle] = None,
+        single_shot: bool = False,
         default_asset_source: AssetSource = "mflux",
         seed: Optional[int] = None,
         plan_id: Optional[str] = None,
@@ -192,6 +208,15 @@ class GeminiContentGenerator:
         schema-invalid LLM responses up to ``max_retries`` times with error
         feedback, and raises ``ContentPlanGenerationError`` on exhaustion.
         """
+        if caption_style is not None and caption_style not in ALLOWED_CAPTION_STYLES:
+            raise ValueError("Invalid caption_style")
+        if not isinstance(single_shot, bool):
+            raise ValueError("single_shot must be boolean")
+        if single_shot and scene_count is not None and scene_count != 1:
+            raise ValueError("single_shot requires exactly one scene")
+        if single_shot:
+            scene_count = 1
+        effective_caption_style = caption_style or ("edit" if single_shot or scene_count == 1 else "default")
         if language not in ALLOWED_LANGUAGES:
             raise ValueError(
                 f"Unsupported language {language!r}; expected one of {ALLOWED_LANGUAGES}"
@@ -280,6 +305,8 @@ class GeminiContentGenerator:
                 seed=resolved_seed,
                 plan_id=resolved_plan_id,
                 previous_error=previous_error,
+                caption_style=effective_caption_style,
+                single_shot=single_shot,
             )
 
             try:
@@ -316,6 +343,17 @@ class GeminiContentGenerator:
                     raise ValueError(
                         f"Expected {scene_count} scenes, got {len(plan.scenes)}"
                     )
+
+                if single_shot or scene_count == 1:
+                    if (len(plan.scenes) != 1 or plan.caption_style != "edit"
+                            or not plan.punchline_words):
+                        raise ValueError("Single-shot plans require one scene, edit captions and punchline_words")
+                    scene = plan.scenes[0]
+                    if (scene.on_screen_text is not None or scene.motion_preset != "static"
+                            or scene.transition != "cut" or plan.duration_sec != resolved_duration_sec):
+                        raise ValueError("Single-shot plan must use static motion, cut, null on_screen_text and requested duration")
+                elif scene_count is None and len(plan.scenes) < 2:
+                    raise ValueError("Default planning requires 2–4 scenes")
 
                 logger.info(
                     f"Generated ContentPlan {plan.plan_id} "
@@ -383,6 +421,8 @@ class GeminiContentGenerator:
         seed: int,
         plan_id: str,
         previous_error: Optional[str] = None,
+        caption_style: str = "default",
+        single_shot: bool = False,
     ) -> str:
         """Construct the strict structured-JSON prompt for Gemini."""
         if language == "tr":
@@ -406,7 +446,7 @@ class GeminiContentGenerator:
         scene_count_rule = (
             f"exactly {scene_count} ordered scenes"
             if scene_count is not None
-            else f"between {MIN_SCENES} and {MAX_SCENES} ordered scenes"
+            else f"between 2 and {MAX_SCENES} ordered scenes"
         )
 
         prompt = f"""You are a creative director producing a structured JSON ContentPlan for a vertical short-form reel ({VIDEO_WIDTH}x{VIDEO_HEIGHT}, {FRAME_RATE} fps).
@@ -433,6 +473,8 @@ Top-level keys (exact set — no additional properties permitted):
 - "height": {VIDEO_HEIGHT}
 - "seed": non-negative integer (use {seed})
 - "scenes": array of {scene_count_rule}
+- "caption_style": "{caption_style}"
+- "punchline_words": null or array of 1–{MAX_PUNCHLINE_WORDS} individual non-blank words
 - "hook": non-empty string (punchy opening hook)
 - "caption": non-empty string (engaging short caption in "{language}")
 - "music_path": null
@@ -460,6 +502,15 @@ TIMELINE INVARIANTS:
 - Every media path field ("asset_path", "music_path", "voiceover_audio_path") MUST be null.
 """
 
+        if single_shot or scene_count == 1:
+            prompt += (
+                '\nSINGLE-SHOT DIRECTION: Exactly one continuous shot, no cuts, no montage, '
+                'no scene changes. Describe an explicit camera move (e.g. slow dolly-in). '
+                'End visual_prompt with "No on-screen text, no gauges, no logos." '
+                'One scene spans 0.0 to duration_sec; motion_preset="static", transition="cut", '
+                'on_screen_text=null. caption_style="edit"; hook is a punchy top hook, optionally '
+                'two lines. punchline_words contains 2 to 6 short words, one word per entry.\n'
+            )
         if previous_error is not None:
             prompt += (
                 "\nPREVIOUS ATTEMPT FAILED VALIDATION — REPAIR THE JSON TO FIX THIS ERROR:\n"

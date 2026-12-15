@@ -118,15 +118,13 @@ test('parseReelProps rejects invalid plans, paths, and enums', () => {
     assert.throws(() => parseReelProps(bad), /fps/);
   }
 
-  // 1 scene
+  // 0 scenes
   {
     const bad = cloneFixtureProps();
     const plan = bad.plan as Record<string, unknown>;
     const scenes = plan.scenes as Array<Record<string, unknown>>;
-    scenes.splice(1);
-    scenes[0].end_sec = 10.0;
-    scenes[0].duration_sec = 10.0;
-    assert.throws(() => parseReelProps(bad), /between 2 and 4/);
+    scenes.splice(0);
+    assert.throws(() => parseReelProps(bad), /between 1 and 4/);
   }
 
   // 5 scenes
@@ -141,7 +139,7 @@ test('parseReelProps rejects invalid plans, paths, and enums', () => {
       end_sec: start + 2,
       duration_sec: 2,
     }));
-    assert.throws(() => parseReelProps(bad), /between 2 and 4/);
+    assert.throws(() => parseReelProps(bad), /between 1 and 4/);
   }
 
   // overlap

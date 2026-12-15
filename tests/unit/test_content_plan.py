@@ -382,12 +382,10 @@ def test_rejects_scene_count_below_min_or_above_max(tmp_path: Path) -> None:
     with pytest.raises(ValidationError):
         ContentPlan.validate_with_asset_root(_make_plan(scenes=[]), tmp_path)
 
-    # 1 scene
-    with pytest.raises(ValidationError):
-        ContentPlan.validate_with_asset_root(
-            _make_plan(duration_sec=12.0, scenes=[_make_scene("s1", 0.0, 12.0)]),
-            tmp_path,
-        )
+    # Single-shot plans are supported by BOT-034.
+    ContentPlan.validate_with_asset_root(
+        _make_plan(duration_sec=10.0, scenes=[_make_scene("s1", 0.0, 10.0)]), tmp_path,
+    )
 
     # 5 scenes
     with pytest.raises(ValidationError):
@@ -859,7 +857,7 @@ def test_schema_draft_2020_12_structure_and_constraints() -> None:
     assert props["width"]["const"] == 1080
     assert props["height"]["const"] == 1920
     assert props["seed"]["minimum"] == 0
-    assert props["scenes"]["minItems"] == 2
+    assert props["scenes"]["minItems"] == 1
     assert props["scenes"]["maxItems"] == 4
 
     defs = schema["$defs"]
@@ -876,3 +874,16 @@ def test_schema_draft_2020_12_structure_and_constraints() -> None:
     assert scene_props["motion_preset"]["enum"] == list(get_args(MotionPreset))
     assert scene_props["transition"]["enum"] == list(get_args(Transition))
     assert scene_props["color_grade"]["enum"] == list(get_args(ColorGrade))
+
+
+def test_single_shot_edit_contract(tmp_path):
+    data = _make_plan(duration_sec=10, scenes=[_make_scene("single", 0, 10)])
+    data.update(caption_style="edit", punchline_words=[" YOU ", "OPEN", "THE", "THROTTLE."])
+    plan = ContentPlan.validate_with_asset_root(data, tmp_path)
+    assert plan.punchline_words == ["YOU", "OPEN", "THE", "THROTTLE."]
+    assert plan.caption_style == "edit"
+    for invalid in ([], ["x"] * 7, [" "], ["two words"]):
+        with pytest.raises(ValidationError):
+            ContentPlan.validate_with_asset_root({**data, "punchline_words": invalid}, tmp_path)
+    with pytest.raises(ValidationError):
+        ContentPlan.validate_with_asset_root({**data, "caption_style": "other"}, tmp_path)

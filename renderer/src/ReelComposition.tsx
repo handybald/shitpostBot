@@ -10,6 +10,8 @@ import {
 } from 'remotion';
 import {
   activeLineAt,
+  activeEditHookAt, activeEditPunchlineAt, buildEditCaptionTimeline,
+  editHookBox, editPunchlineBox, fitEditHook, EDIT_FONT_STACK,
   captionTextBox,
   fitTextToBox,
   groupWordsIntoLines,
@@ -24,6 +26,7 @@ import {
   FADE_FRAMES,
   FPS,
   assetKind,
+  shouldUseSceneVideoAudio,
   flashOpacity,
   musicVolume,
   planFrameCount,
@@ -51,6 +54,8 @@ type SceneLayerProps = {
   sceneDuration: number;
   planSeed: number;
   safeRect: SafeAreaRect;
+  muteVideoAudio: boolean;
+  showOnScreenText: boolean;
 };
 
 const SceneLayer: FC<SceneLayerProps> = ({
@@ -59,6 +64,8 @@ const SceneLayer: FC<SceneLayerProps> = ({
   sceneDuration,
   planSeed,
   safeRect,
+  muteVideoAudio,
+  showOnScreenText,
 }) => {
   const localFrame = useCurrentFrame();
   const progress =
@@ -95,12 +102,12 @@ const SceneLayer: FC<SceneLayerProps> = ({
           {kind === 'image' ? (
             <Img src={mediaSrc} style={MEDIA_COVER_STYLE} />
           ) : (
-            <OffthreadVideo muted src={mediaSrc} style={MEDIA_COVER_STYLE} />
+            <OffthreadVideo muted={muteVideoAudio} src={mediaSrc} style={MEDIA_COVER_STYLE} />
           )}
         </AbsoluteFill>
       </AbsoluteFill>
 
-      {onScreenLayout !== null && onScreenStyles !== null ? (
+      {showOnScreenText && onScreenLayout !== null && onScreenStyles !== null ? (
         <Sequence from={0} durationInFrames={sceneDuration}>
           <div
             style={{
@@ -148,6 +155,22 @@ export const ReelComposition: FC<ReelProps> = ({
   const ranges = sceneFrameRanges(plan);
   const transitions = plan.scenes.map((scene) => scene.transition);
   const safeRect = safeAreaRect();
+  const useSceneAudio = shouldUseSceneVideoAudio(plan);
+  const isEditStyle = plan.caption_style === 'edit';
+  const editTimeline = buildEditCaptionTimeline(plan, safeRect);
+  const hookCue = activeEditHookAt(editTimeline.hookCues, frame / FPS);
+  const punchlineCue = activeEditPunchlineAt(editTimeline.punchlineCues, frame / FPS);
+  const hookBox = editHookBox(safeRect);
+  const punchlineBox = editPunchlineBox(safeRect);
+  const hookLayout = hookCue ? fitEditHook(hookCue.text, hookBox) : null;
+  const editTextStyle: CSSProperties = {
+    position: 'absolute', display: 'flex', justifyContent: 'center',
+    boxSizing: 'border-box', padding: '16px 28px', overflow: 'hidden',
+    fontFamily: EDIT_FONT_STACK, fontWeight: 900, color: '#FFFFFF',
+    textTransform: 'uppercase', textAlign: 'center', whiteSpace: 'pre-line',
+    WebkitTextStroke: '14px #000000', paintOrder: 'stroke fill',
+    textShadow: '0 8px 18px rgba(0, 0, 0, 0.9), 0 4px 10px rgba(0, 0, 0, 0.95)',
+  };
 
   const lines =
     captions && captions.length > 0
@@ -187,12 +210,28 @@ export const ReelComposition: FC<ReelProps> = ({
               sceneDuration={sceneDuration}
               planSeed={plan.seed}
               safeRect={safeRect}
+              muteVideoAudio={!useSceneAudio}
+              showOnScreenText={!isEditStyle}
             />
           </Sequence>
         );
       })}
 
-      {captionLayout !== null && captionStyles !== null ? (
+      {isEditStyle && hookLayout ? (
+        <div style={{...editTextStyle, left: hookBox.x, top: hookBox.y,
+          width: hookBox.maxWidth, height: hookBox.maxHeight,
+          alignItems: 'flex-start', fontSize: hookLayout.fontSize, lineHeight: hookBox.lineHeight}}>
+          {hookLayout.text}
+        </div>
+      ) : null}
+      {isEditStyle && punchlineCue ? (
+        <div style={{...editTextStyle, left: punchlineBox.x, top: punchlineBox.y,
+          width: punchlineBox.maxWidth, height: punchlineBox.maxHeight,
+          alignItems: 'center', fontSize: punchlineCue.fontSize, lineHeight: punchlineBox.lineHeight}}>
+          {punchlineCue.word}
+        </div>
+      ) : null}
+      {!isEditStyle && captionLayout !== null && captionStyles !== null ? (
         <div
           style={{
             ...captionStyles.outer,

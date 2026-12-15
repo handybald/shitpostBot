@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from src.assets.ai_video_stub import AiVideoProvider
+from src.assets.ai_video_provider import (
+    AiVideoProvider, AiVideoSpendGuardError, AiVideoExecutionError,
+    AiVideoTimeoutError, AiVideoDownloadError,
+)
 from src.assets.fake_provider import FakeAssetProvider
 from src.assets.local_provider import (
     ALLOWED_IMAGE_EXTENSIONS,
@@ -35,6 +38,10 @@ __all__ = [
     "ALLOWED_IMAGE_EXTENSIONS",
     "ALLOWED_VIDEO_EXTENSIONS",
     "AiVideoProvider",
+    "AiVideoSpendGuardError",
+    "AiVideoExecutionError",
+    "AiVideoTimeoutError",
+    "AiVideoDownloadError",
     "AssetError",
     "AssetNotFoundError",
     "AssetProbeError",

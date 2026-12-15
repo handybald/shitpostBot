@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from src.content_plan.models import (
     AssetSource,
+    CaptionStyle,
+    MAX_PUNCHLINE_WORDS,
     ColorGrade,
     ContentPlan,
     FRAME_RATE,
@@ -31,6 +33,8 @@ from src.content_plan.schema import (
 
 __all__ = [
     "AssetSource",
+    "CaptionStyle",
+    "MAX_PUNCHLINE_WORDS",
     "ColorGrade",
     "ContentPlan",
     "DEFAULT_SCHEMA_PATH",

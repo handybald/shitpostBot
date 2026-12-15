@@ -21,7 +21,9 @@ VIDEO_WIDTH: Literal[1080] = 1080
 VIDEO_HEIGHT: Literal[1920] = 1920
 MIN_DURATION_SEC: float = 10.0
 MAX_DURATION_SEC: float = 15.0
-MIN_SCENES: int = 2
+MIN_SCENES: int = 1
+MAX_PUNCHLINE_WORDS: int = 6
+CaptionStyle = Literal["default", "edit"]
 MAX_SCENES: int = 4
 FRAME_TOLERANCE_SEC: float = 1.0 / 30.0
 _FLOAT_EPS: float = 1e-9
@@ -170,12 +172,24 @@ class ContentPlan(BaseModel):
     height: Literal[1920] = Field(default=VIDEO_HEIGHT)
     seed: int = Field(..., ge=0)
     scenes: list[Scene] = Field(..., min_length=MIN_SCENES, max_length=MAX_SCENES)
+    caption_style: CaptionStyle = Field(default="default")
+    punchline_words: Optional[list[str]] = Field(default=None, min_length=1, max_length=MAX_PUNCHLINE_WORDS)
     hook: str = Field(..., min_length=1)
     caption: str = Field(..., min_length=1)
     music_path: Optional[str] = Field(default=None)
     voiceover_text: Optional[str] = Field(default=None)
     voiceover_audio_path: Optional[str] = Field(default=None)
     accessibility_description: Optional[str] = Field(default=None)
+
+    @field_validator("punchline_words")
+    @classmethod
+    def _validate_punchline_words(cls, value):
+        if value is None:
+            return None
+        words = [word.strip() for word in value]
+        if any(not word or len(word.split()) != 1 for word in words):
+            raise ValueError("punchline_words must contain individual non-blank words")
+        return words
 
     @field_validator("plan_id", "hook", "caption")
     @classmethod

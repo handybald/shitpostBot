@@ -86,3 +86,9 @@ Explicitly excluded: **do not port or merge**:
 - Pexels, Pixabay, and Jamendo stock footage/audio sourcing, including `PEXELS_API_KEY` setup/validation hints.
 - ElevenLabs voiceover / TTS integration.
 - The v2 Gemini stock-footage quality check (footage QC).
+
+## Single-shot video (BOT-034; DEC-130, DEC-131, DEC-132)
+
+`ContentPlan` permits 1–4 scenes, with backward-compatible `caption_style` (`default` or `edit`) and optional 1–6 `punchline_words`. `generate_single_shot_plan()` requests one continuous 10 s camera shot. `src/assets/ai_video_provider.py` supplies opt-in Kling video with content-addressed, probed cache entries and portable cost metadata. The SDK is imported lazily.
+
+Remotion edit captions use the system Impact CSS stack (no bundled font), a top-safe-area hook from 0.05 s and hard-cut centred words over the final 3.5 s. A single local/ai_video clip with embedded audio may omit music per DEC-130; preflight probes for audio. Remotion unmutes the clip only without music or voiceover. Mastering targets -14 LUFS / -1.5 dBTP; the existing strict quality gate remains -14 ±1.5 LUFS and ≤ -1 dBTP, rejecting missing or silent audio.

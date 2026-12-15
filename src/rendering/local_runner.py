@@ -260,6 +260,17 @@ def _previous_attempts(entry: dict[str, Any] | None) -> int:
     return raw
 
 
+def _is_single_shot_video_candidate(plan, asset_provider) -> bool:
+    if len(plan.scenes) != 1:
+        return False
+    scene = plan.scenes[0]
+    provider = asset_provider or scene.asset_source
+    return provider == "ai_video" or (
+        provider == "local" and scene.asset_path is not None
+        and Path(scene.asset_path).suffix.lower() in {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
+    )
+
+
 def _execute_single_plan(
     *,
     plan: ContentPlan,
@@ -269,6 +280,7 @@ def _execute_single_plan(
     manifest_path: Path,
     asset_provider: str | None,
     regenerate_assets: bool = False,
+    allow_paid_video: bool = False,
     config: Config | None,
     resolved_asset_root: Path,
     resolved_output_root: Path,
@@ -326,9 +338,11 @@ def _execute_single_plan(
         )
         failed_items.append((plan.plan_id, error_msg))
 
-    # 1. Require local background music before acquiring assets or rendering (DEC-042)
+    # 1. Require music except for single-shot video candidates (DEC-042 / DEC-130)
     try:
-        resolved_music_path = _resolve_music_path(plan, resolved_asset_root)
+        resolved_music_path = (None if plan.music_path is None and
+            _is_single_shot_video_candidate(plan, asset_provider) else
+            _resolve_music_path(plan, resolved_asset_root))
     except Exception as exc:
         _record_failure(str(exc), status="failed", provider="remotion")
         return
@@ -346,6 +360,7 @@ def _execute_single_plan(
                 provider_name=asset_provider,
                 plan_id=plan.plan_id,
                 regenerate=regenerate_assets,
+                **({"allow_paid": True} if allow_paid_video else {}),
             )
             if resolved.relative_path is None:
                 raise AssetValidationError(
@@ -385,10 +400,14 @@ def _execute_single_plan(
 
     # 3. Build and re-validate render plan with resolved relative asset paths and music
     try:
+        if resolved_music_path is None and resolved_assets[0].media_type != "video":
+            resolved_music_path = _resolve_music_path(plan, resolved_asset_root)
         render_data = plan.model_dump(mode="json")
         render_data["music_path"] = resolved_music_path
         for scene_dict, resolved in zip(render_data["scenes"], resolved_assets):
             scene_dict["asset_path"] = resolved.relative_path
+            if resolved.provider in ("ai_video", "local"):
+                scene_dict["asset_source"] = resolved.provider
         render_plan_obj = ContentPlan.validate_with_asset_root(render_data, resolved_asset_root)
     except (ValidationError, Exception) as exc:
         _record_failure(str(exc), status="failed", provider="remotion")
@@ -447,6 +466,7 @@ def run_render_local(
     manifest_path: Path | str | None = None,
     asset_provider: str | None = None,
     regenerate_assets: bool = False,
+    allow_paid_video: bool = False,
     config: Config | None = None,
     asset_root: Path | str | None = None,
     output_root: Path | str | None = None,
@@ -520,7 +540,8 @@ def run_render_local(
     active_registry = (
         registry
         if registry is not None
-        else create_default_registry(asset_root=resolved_asset_root, config=config)
+        else create_default_registry(asset_root=resolved_asset_root, config=config,
+                                     allow_paid_video=True if allow_paid_video else None)
     )
     if asset_provider is not None:
         try:
@@ -575,6 +596,7 @@ def run_render_local(
                 manifest_path=resolved_manifest_path,
                 asset_provider=asset_provider,
                 regenerate_assets=regenerate_assets,
+                allow_paid_video=allow_paid_video,
                 config=config,
                 resolved_asset_root=resolved_asset_root,
                 resolved_output_root=resolved_output_root,
@@ -665,6 +687,7 @@ def run_render_local(
                 manifest_path=resolved_manifest_path,
                 asset_provider=asset_provider,
                 regenerate_assets=regenerate_assets,
+                allow_paid_video=allow_paid_video,
                 config=config,
                 resolved_asset_root=resolved_asset_root,
                 resolved_output_root=resolved_output_root,

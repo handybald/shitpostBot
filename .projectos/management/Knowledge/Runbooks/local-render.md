@@ -169,3 +169,26 @@ python main.py --render-local --count N [--theme THEME] [--language en|tr] [--ma
 - `0`: all plans succeeded or were skipped.
 - `1`: one or more plans failed (asset error, missing music, render error, T9 quality-gate failure, or plan generation failure); failed plans never report an `.mp4` path.
 - `2`: CLI usage error or pre-flight input error (invalid/unreadable plan JSON, duplicate `plan_id`, unknown `--asset-provider`, invalid `--theme`, or corrupt manifest).
+
+## Single-shot Kling and edit captions (BOT-034)
+
+Use a 10 s plan with one scene, `caption_style: "edit"`, a `hook`, and `punchline_words` containing 1–6 individual words. Set `motion_preset: "static"`, `transition: "cut"`, and `on_screen_text: null`. `generate_single_shot_plan()` creates this form with a continuous-shot camera prompt and no model-generated text. Impact is supplied by macOS, not bundled; other systems use the CSS fallback stack and need visual verification.
+
+For an existing clip under `ASSET_ROOT`, use `asset_source: "local"` and its relative `asset_path`; run `python main.py --render-local --plans plans/single.json` without paid opt-in. Single local/ai_video clips with embedded audio may set `music_path: null` (DEC-130); no music is automatically attached. Missing embedded audio fails preflight. Audio is mastered to -14 LUFS / -1.5 dBTP and must pass the strict quality gate. Music may be attached at publish time (BOT-033).
+
+For generation, install the declared `fal-client` dependency, configure `FAL_KEY` in the environment or local `.env`, use `asset_source: "ai_video"`, and explicitly pass `--allow-paid-video` (or `AI_VIDEO_ALLOW_PAID=true`). `FAL_KEY` is never stored in Config or cache metadata. Configuration under `assets.ai_video`:
+
+| Key | Environment override | Default |
+|---|---|---|
+| endpoint | AI_VIDEO_ENDPOINT | kling/v4.5-preview/text-to-video |
+| resolution | AI_VIDEO_RESOLUTION | 1080p (480p for drafts) |
+| aspect_ratio | AI_VIDEO_ASPECT_RATIO | 9:16 |
+| output_subdir | AI_VIDEO_OUTPUT_SUBDIR | ai_video |
+| allow_paid | AI_VIDEO_ALLOW_PAID | false |
+| max_cost_usd | AI_VIDEO_MAX_COST_USD | 2.00 |
+| timeout_sec | AI_VIDEO_TIMEOUT_SEC | 600 |
+| download_timeout_sec | AI_VIDEO_DOWNLOAD_TIMEOUT_SEC | 120 |
+
+Prices are centralized in the provider: 1080p $0.197/s, 480p $0.049/s. A 10 s clip estimates $1.97 or $0.49 before the call. A custom endpoint requires an explicit matching price table in provider construction. Cache keys cover endpoint, prompt, duration, resolution and seed; validated cached clips incur no new charge. `--regenerate-assets` intentionally bypasses the cache and requires paid authorization again. API timeout does not guarantee remote cancellation; confirm provider status before retrying.
+
+The approved host clip `data/bench/fal/out/t2v.mp4` is untracked and absent from isolated worktrees. On the host, copy it into the asset root, use a local single-shot plan, and visually confirm the hook avoids the subject’s head. Before the first authorized live call, cross-check the preview endpoint payload against the owner's manual script.
