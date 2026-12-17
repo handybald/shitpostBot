@@ -1,4 +1,4 @@
-import {HEIGHT, WIDTH, type WordTiming} from './timeline';
+import {HEIGHT, WIDTH, type WordTiming, type ContentPlan} from './timeline';
 
 export const SAFE_AREA = {
   top: 220,
@@ -373,4 +373,78 @@ export function activeLineAt(
     }
   }
   return null;
+}
+
+export const EDIT_FONT_STACK = "'Impact', 'Haettenschweiler', 'Arial Narrow Bold', sans-serif";
+export const EDIT_HOOK_APPEAR_SEC = 0.05;
+export const EDIT_PUNCHLINE_WINDOW_SEC = 3.5;
+export const EDIT_MAX_PUNCHLINE_WORDS = 6;
+export type EditHookCue = {text: string; stepIndex: number; startSec: number; endSec: number};
+export type EditPunchlineCue = {word: string; wordIndex: number; isLast: boolean; startSec: number; endSec: number; fontSize: number};
+export type EditCaptionTimeline = {hookCues: EditHookCue[]; punchlineCues: EditPunchlineCue[]; punchlineStartSec: number};
+
+export function editHookBox(rect = safeAreaRect()): TextBoxSpec {
+  return {...onScreenTextBox(rect), y: rect.y, maxHeight: Math.floor(rect.height * 0.28),
+    maxFontSize: 96, minFontSize: 48, lineHeight: 1.05, charWidthRatio: 0.56};
+}
+
+export function editPunchlineBox(rect = safeAreaRect()): TextBoxSpec {
+  return {...captionTextBox(rect), y: rect.y + Math.floor(rect.height * 0.34),
+    maxHeight: Math.floor(rect.height * 0.32), maxFontSize: 132, minFontSize: 56,
+    lineHeight: 1.02, charWidthRatio: 0.58};
+}
+
+export function splitHookIntoSteps(hook: string): string[] {
+  const lines = hook.split('\n').map((line) => line.trim()).filter(Boolean);
+  if (lines.length > 1) return [lines[0], lines.join('\n')];
+  const words = hook.trim().split(/\s+/u);
+  if (words.length < 3) return [words.join(' ')];
+  const half = Math.floor(words.length / 2);
+  const first = words.slice(0, half).join(' ');
+  return [first, `${first}\n${words.slice(half).join(' ')}`];
+}
+
+export function extractEditPunchlineWords(plan: ContentPlan): string[] {
+  return plan.punchline_words?.length ? plan.punchline_words :
+    (plan.scenes[0]?.on_screen_text ?? '').trim().split(/\s+/u).filter(Boolean).slice(0, EDIT_MAX_PUNCHLINE_WORDS);
+}
+
+export function buildEditCaptionTimeline(plan: ContentPlan, rect = safeAreaRect()): EditCaptionTimeline {
+  const words = extractEditPunchlineWords(plan);
+  const punchlineStartSec = words.length ? Math.max(0.5, plan.duration_sec - EDIT_PUNCHLINE_WINDOW_SEC) : plan.duration_sec;
+  const steps = splitHookIntoSteps(plan.hook);
+  const step2 = Math.min(1, Math.max(0.4, punchlineStartSec * 0.2));
+  const hookCues = steps.map((text, stepIndex) => ({text, stepIndex,
+    startSec: stepIndex === 0 ? EDIT_HOOK_APPEAR_SEC : step2,
+    endSec: stepIndex === steps.length - 1 ? punchlineStartSec : step2}));
+  const box = editPunchlineBox(rect);
+  // Width-fit individual uppercase words without wrapping or truncating them.
+  const size = (word: string, target: number) => Math.min(target,
+    (box.maxWidth - 2 * box.paddingX - 28) / (Array.from(word.toUpperCase()).length * box.charWidthRatio));
+  const lastSize = words.length ? size(words[words.length - 1], 168) : 168;
+  const unit = (plan.duration_sec - punchlineStartSec) / (words.length + 0.5);
+  let cursor = punchlineStartSec;
+  const punchlineCues = words.map((word, wordIndex) => {
+    const isLast = wordIndex === words.length - 1;
+    const startSec = cursor;
+    cursor = isLast ? plan.duration_sec : cursor + unit;
+    return {word, wordIndex, isLast, startSec, endSec: cursor,
+      fontSize: isLast ? lastSize : Math.min(size(word, 132), lastSize * 0.9, Math.max(1, lastSize - 12))};
+  });
+  return {hookCues, punchlineCues, punchlineStartSec};
+}
+
+export function activeEditHookAt(cues: readonly EditHookCue[], tSec: number): EditHookCue | null {
+  return cues.find((cue) => tSec >= cue.startSec && tSec < cue.endSec) ?? null;
+}
+export function activeEditPunchlineAt(cues: readonly EditPunchlineCue[], tSec: number): EditPunchlineCue | null {
+  return cues.find((cue) => tSec >= cue.startSec && tSec < cue.endSec) ?? null;
+}
+
+/** Fit each explicit hook line separately so the two-step build keeps its line break. */
+export function fitEditHook(text: string, box = editHookBox()): {text: string; fontSize: number} {
+  const lines = text.toUpperCase().split('\n').filter(Boolean);
+  const lineBox = {...box, maxHeight: Math.floor(box.maxHeight / Math.max(1, lines.length))};
+  const fontSize = Math.min(box.maxFontSize, ...lines.map((line) => fitTextToBox(line, lineBox).fontSize));
+  return {fontSize, text: lines.map((line) => fitTextToBox(line, {...lineBox, maxFontSize: fontSize}).text).join('\n')};
 }

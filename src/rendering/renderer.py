@@ -35,7 +35,7 @@ from src.utils.paths import output_root as get_default_output_root
 logger = get_logger(__name__)
 
 MASTER_TARGET_LUFS: float = -14.0
-MASTER_TRUE_PEAK_DBTP: float = -1.0
+MASTER_TRUE_PEAK_DBTP: float = -1.5
 MASTER_LRA: float = 11.0
 AUDIO_BITRATE: str = "192k"
 AUDIO_SAMPLE_RATE: int = 48000
@@ -244,11 +244,39 @@ def _resolve_media_path(raw_path: str, resolved_asset_root: Path, field_name: st
     return resolved.relative_to(resolved_asset_root).as_posix()
 
 
+VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v", ".webm", ".mkv"})
+
+
+def is_single_shot_video_plan(plan: ContentPlan) -> bool:
+    return (len(plan.scenes) == 1 and plan.scenes[0].asset_source in ("ai_video", "local")
+            and plan.scenes[0].asset_path is not None
+            and Path(plan.scenes[0].asset_path).suffix.lower() in VIDEO_EXTENSIONS)
+
+
+def _probe_has_audio_stream(video_path: Path, config: Config | None) -> bool:
+    try:
+        result = subprocess.run(
+            [resolve_executable("ffprobe", config), "-v", "error", "-show_streams",
+             "-print_format", "json", str(video_path)],
+            capture_output=True, text=True, timeout=30, check=False, shell=False,
+        )
+        if result.returncode != 0:
+            raise ValueError("ffprobe failed")
+        data = json.loads(result.stdout)
+        streams = data.get("streams")
+        if not isinstance(streams, list):
+            raise ValueError("ffprobe returned invalid streams")
+        return any(isinstance(stream, dict) and stream.get("codec_type") == "audio" for stream in streams)
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError, ExecutableNotFoundError) as exc:
+        raise RenderError(f"Failed to probe embedded audio: {exc}") from exc
+
+
 def _validate_and_normalize_plan(
     plan: ContentPlan | dict[str, Any],
     resolved_asset_root: Path,
+    config: Config | None = None,
 ) -> tuple[ContentPlan, dict[str, Any]]:
-    """Validate plan schema, DEC-042 music requirement, and media file existence."""
+    """Validate paths and DEC-042 / DEC-130 music or embedded-audio eligibility."""
     raw_data = plan.model_dump() if isinstance(plan, ContentPlan) else plan
     try:
         validated = ContentPlan.validate_with_asset_root(raw_data, resolved_asset_root)
@@ -261,13 +289,14 @@ def _validate_and_normalize_plan(
             "must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
         )
 
-    if validated.music_path is None:
+    if validated.music_path is None and not is_single_shot_video_plan(validated):
         raise RenderError("music_path is required for local renders (DEC-042)")
 
     props_plan = validated.model_dump(mode="json")
-    props_plan["music_path"] = _resolve_media_path(
-        validated.music_path, resolved_asset_root, "music_path"
-    )
+    if validated.music_path is not None:
+        props_plan["music_path"] = _resolve_media_path(
+            validated.music_path, resolved_asset_root, "music_path"
+        )
 
     if validated.voiceover_audio_path is not None:
         props_plan["voiceover_audio_path"] = _resolve_media_path(
@@ -286,6 +315,9 @@ def _validate_and_normalize_plan(
         )
 
     normalized_plan = ContentPlan.validate_with_asset_root(props_plan, resolved_asset_root)
+    if normalized_plan.music_path is None:
+        if not _probe_has_audio_stream(resolved_asset_root / normalized_plan.scenes[0].asset_path, config):
+            raise RenderError("Single-shot video asset has no embedded audio stream; provide music_path or a video with audio (DEC-130)")
     _scene_frame_ranges(normalized_plan)
     return normalized_plan, props_plan
 
@@ -569,7 +601,7 @@ def render_plan(
         raise err from exc
 
     try:
-        normalized_plan, props_plan = _validate_and_normalize_plan(plan, resolved_asset_root)
+        normalized_plan, props_plan = _validate_and_normalize_plan(plan, resolved_asset_root, config=config)
     except RenderError as exc:
         logger.error("Plan pre-flight validation failed: %s", exc)
         raise

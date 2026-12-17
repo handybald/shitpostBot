@@ -6,7 +6,7 @@ import inspect
 from pathlib import Path
 from typing import Mapping, Optional, get_args
 
-from src.assets.ai_video_stub import AiVideoProvider
+from src.assets.ai_video_provider import AiVideoProvider
 from src.assets.fake_provider import FakeAssetProvider
 from src.assets.local_provider import LocalAssetProvider
 from src.assets.mflux_provider import MFluxImageProvider
@@ -102,6 +102,7 @@ class AssetProviderRegistry:
         provider_name: Optional[str] = None,
         plan_id: Optional[str] = None,
         regenerate: bool = False,
+        allow_paid: Optional[bool] = None,
     ) -> ResolvedAsset:
         """Acquire the asset for ``scene`` using ``provider_name`` or ``scene.asset_source``."""
         target = provider_name if provider_name is not None else scene.asset_source
@@ -111,6 +112,8 @@ class AssetProviderRegistry:
             extra["plan_id"] = plan_id
         if regenerate and _accepts_kwarg(provider.acquire, "regenerate"):
             extra["regenerate"] = True
+        if allow_paid is not None and _accepts_kwarg(provider.acquire, "allow_paid"):
+            extra["allow_paid"] = allow_paid
         return provider.acquire(
             scene,
             output_dir=output_dir,
@@ -127,6 +130,7 @@ class AssetProviderRegistry:
         output_dir: Optional[Path] = None,
         provider_override: Optional[str] = None,
         regenerate: bool = False,
+        allow_paid: Optional[bool] = None,
     ) -> list[ResolvedAsset]:
         """Acquire assets for every scene in ``plan`` in timeline order."""
         return [
@@ -139,6 +143,7 @@ class AssetProviderRegistry:
                 provider_name=provider_override,
                 plan_id=plan.plan_id,
                 regenerate=regenerate,
+                allow_paid=allow_paid,
             )
             for scene in plan.scenes
         ]
@@ -148,11 +153,13 @@ def create_default_registry(
     *,
     asset_root: Optional[Path | str] = None,
     config: Optional[Config] = None,
+    allow_paid_video: Optional[bool] = None,
 ) -> AssetProviderRegistry:
-    """Create a registry pre-wired with local, fake, mflux, and ai_video stub providers."""
+    """Create a registry pre-wired with local, fake, mflux, and ai_video providers."""
     registry = AssetProviderRegistry()
     registry.register(LocalAssetProvider(asset_root=asset_root, config=config))
     registry.register(FakeAssetProvider(asset_root=asset_root, config=config))
     registry.register(MFluxImageProvider(asset_root=asset_root, config=config))
-    registry.register(AiVideoProvider())
+    registry.register(AiVideoProvider(asset_root=asset_root, config=config,
+        **({"allow_paid": allow_paid_video} if allow_paid_video is not None else {})))
     return registry

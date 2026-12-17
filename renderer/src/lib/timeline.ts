@@ -3,7 +3,7 @@ export const WIDTH = 1080;
 export const HEIGHT = 1920;
 export const MIN_DURATION_SEC = 10.0;
 export const MAX_DURATION_SEC = 15.0;
-export const MIN_SCENES = 2;
+export const MIN_SCENES = 1;
 export const MAX_SCENES = 4;
 export const FRAME_TOLERANCE_SEC = 1 / FPS;
 export const FADE_FRAMES = 9;
@@ -60,7 +60,13 @@ export type Scene = {
   on_screen_text: string | null;
 };
 
+export const CAPTION_STYLES = ['default', 'edit'] as const;
+export type CaptionStyle = (typeof CAPTION_STYLES)[number];
+export const MAX_PUNCHLINE_WORDS = 6;
+
 export type ContentPlan = {
+  caption_style: CaptionStyle;
+  punchline_words: string[] | null;
   plan_id: string;
   language: Language;
   duration_sec: number;
@@ -112,6 +118,7 @@ const VIDEO_EXTENSIONS: ReadonlySet<string> = new Set([
   '.mp4',
   '.mov',
   '.m4v',
+  '.mkv',
   '.webm',
 ]);
 
@@ -313,7 +320,7 @@ function parseScene(raw: unknown, index: number): Scene {
   };
 }
 
-function parseContentPlan(raw: unknown): ContentPlan {
+export function parseContentPlan(raw: unknown): ContentPlan {
   if (!isPlainObject(raw)) {
     throw new Error('plan must be an object');
   }
@@ -415,6 +422,21 @@ function parseContentPlan(raw: unknown): ContentPlan {
     );
   }
 
+  const caption_style = raw.caption_style === undefined ? 'default' : raw.caption_style;
+  if (caption_style !== 'default' && caption_style !== 'edit') {
+    throw new Error('Invalid caption_style');
+  }
+  let punchline_words: string[] | null = null;
+  if (raw.punchline_words !== undefined && raw.punchline_words !== null) {
+    if (!Array.isArray(raw.punchline_words) || raw.punchline_words.length < 1 || raw.punchline_words.length > MAX_PUNCHLINE_WORDS) {
+      throw new Error('punchline_words requires 1–6 words');
+    }
+    punchline_words = raw.punchline_words.map((word) => {
+      const cleaned = requireNonBlankString(word, 'punchline_words').trim();
+      if (cleaned.split(/\s+/u).length !== 1) throw new Error('punchline_words requires individual words');
+      return cleaned;
+    });
+  }
   const hook = requireNonBlankString(raw.hook, 'plan.hook');
   const caption = requireNonBlankString(raw.caption, 'plan.caption');
 
@@ -433,6 +455,8 @@ function parseContentPlan(raw: unknown): ContentPlan {
   );
 
   const plan: ContentPlan = {
+    caption_style,
+    punchline_words,
     plan_id,
     language,
     duration_sec,
@@ -558,4 +582,9 @@ export function musicVolume(frame: number, totalFrames: number): number {
   const remaining = totalFrames - 1 - frame;
   const fadeOut = remaining < fadeFrames ? remaining / fadeFrames : 1;
   return MUSIC_BASE_VOLUME * Math.min(fadeIn, fadeOut);
+}
+
+export function shouldUseSceneVideoAudio(plan: ContentPlan): boolean {
+  return plan.music_path === null && plan.voiceover_audio_path === null &&
+    plan.scenes.length === 1 && assetKind(plan.scenes[0].asset_path) === 'video';
 }

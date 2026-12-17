@@ -471,3 +471,10 @@ def test_quality_checker_defaults_accept_12s_reel(
     assert report["checks"]["codec_ok"] is True
     assert report["checks"]["file_size_ok"] is True
     assert report["quality_score"] == 1.0
+
+
+@pytest.mark.parametrize("audio,lufs,passed", [(True, -14, True), (False, -14, False), (True, float("-inf"), False)])
+def test_dec130_single_shot_embedded_audio_is_strict(reel_file, fake_media_tools, audio, lufs, passed):
+    fake_media_tools["probe"] = make_probe(duration="10.000000", acodec="aac" if audio else None)
+    fake_media_tools["ebur128"] = make_ebur128_stderr(i=lufs, tp=-1.5)
+    assert validate_reel(reel_file, 10).passed is passed

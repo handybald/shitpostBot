@@ -16,6 +16,7 @@ from typing import Any, Optional
 import pytest
 
 from src.assets import (
+    AiVideoSpendGuardError,
     ALLOWED_IMAGE_EXTENSIONS,
     ALLOWED_VIDEO_EXTENSIONS,
     AiVideoProvider,
@@ -808,15 +809,12 @@ def test_fake_provider_rejects_non_positive_dimensions(
 # ---------------------------------------------------------------------------
 
 
-def test_ai_video_provider_raises_provider_not_configured_error() -> None:
+def test_ai_video_provider_refuses_paid_generation() -> None:
     provider = AiVideoProvider()
     scene = _make_scene(asset_source="ai_video")
 
-    with pytest.raises(ProviderNotConfiguredError) as exc_info:
+    with pytest.raises(AiVideoSpendGuardError, match="--allow-paid-video"):
         provider.acquire(scene)
-
-    assert "not configured" in str(exc_info.value).lower()
-    assert str(exc_info.value) == "ai_video provider not configured"
 
 
 # ---------------------------------------------------------------------------
@@ -836,7 +834,7 @@ def test_default_registry_exposes_local_fake_mflux_and_ai_video(tmp_path: Path) 
     assert isinstance(registry.get("mflux"), MFluxImageProvider)
     assert "mflux" in KNOWN_UNCONFIGURED_SOURCES
     assert ALLOWED_IMAGE_EXTENSIONS == frozenset({".png", ".jpg", ".jpeg", ".webp"})
-    assert ALLOWED_VIDEO_EXTENSIONS == frozenset({".mp4", ".mov", ".webm", ".mkv"})
+    assert ALLOWED_VIDEO_EXTENSIONS == frozenset({".mp4", ".mov", ".m4v", ".webm", ".mkv"})
 
 
 @pytest.mark.parametrize("stock_name", ["pexels", "pixabay", "reddit", "youtube", "stock"])
@@ -863,7 +861,9 @@ def test_registry_raises_not_configured_for_mflux_and_ai_video_without_fallback(
         AssetProviderRegistry().acquire_for_scene(mflux_scene)
 
     ai_scene = _make_scene(asset_source="ai_video")
-    with pytest.raises(ProviderNotConfiguredError, match="not configured"):
+    with pytest.raises(ProviderNotConfiguredError):
+        AssetProviderRegistry().get("ai_video")
+    with pytest.raises(AiVideoSpendGuardError):
         registry.acquire_for_scene(ai_scene)
 
 

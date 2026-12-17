@@ -104,3 +104,21 @@ async def test_preview_failure_keeps_successful_reel(pipeline):
     assert len(await orch.generate_content()) == 1
     assert orch.session.query(GeneratedReel).count() == 1
     orch.telegram_bot.send_notification.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_single_video_keeps_embedded_audio_and_preview_label(pipeline):
+    orch, plan, renderer, root, _ = pipeline
+    data = plan.model_dump()
+    data.update(duration_sec=10, caption_style='edit', punchline_words=['GO', 'NOW'])
+    data['scenes'] = [{**data['scenes'][0], 'end_sec': 10, 'duration_sec': 10,
+                       'asset_source': 'ai_video', 'asset_path': None}]
+    single = ContentPlan.validate_with_asset_root(data, root)
+    orch.gemini_generator.generate_content_plan.return_value = single
+    orch.asset_registry.acquire_for_plan.return_value = [ResolvedAsset(
+        single.scenes[0].scene_id, 'ai_video', 'video', root / 'single.mp4', 'single.mp4')]
+    orch._select_music_track = Mock(side_effect=AssertionError('Must keep embedded audio'))
+    assert len(await orch.generate_content()) == 1
+    assert renderer.call_args.args[0].music_path is None
+    orch._select_music_track.assert_not_called()
+    assert orch.telegram_bot.send_reel_preview.call_args.args[1]['music_name'] == 'embedded audio'

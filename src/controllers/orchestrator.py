@@ -336,7 +336,9 @@ class BotOrchestrator:
                 for scene, resolved in zip(plan.scenes, assets, strict=True)
             ]
             plan = plan.model_copy(update={
-                "scenes": scenes, "music_path": self._select_music_track(plan),
+                "scenes": scenes, "music_path": (None if len(scenes) == 1
+                    and assets[0].media_type == "video" and plan.music_path is None
+                    else plan.music_path or self._select_music_track(plan)),
             })
             started = perf_counter()
             result = await asyncio.to_thread(render_plan, plan, config=self.config, asset_root=root)
@@ -364,7 +366,7 @@ class BotOrchestrator:
             try:
                 await self.telegram_bot.send_reel_preview(reel.id, {
                     "video_name": f"ContentPlan {plan.plan_id} ({len(plan.scenes)} scenes)",
-                    "music_name": Path(plan.music_path).name, "quote": plan.hook,
+                    "music_name": Path(plan.music_path).name if plan.music_path else "embedded audio", "quote": plan.hook,
                     "caption": plan.caption, "quality_score": reel.quality_score,
                     "ai_generated": True, "content_plan_id": plan.plan_id,
                 })

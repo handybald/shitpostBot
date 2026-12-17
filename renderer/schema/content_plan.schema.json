@@ -139,6 +139,15 @@
       "title": "Caption",
       "type": "string"
     },
+    "caption_style": {
+      "default": "default",
+      "enum": [
+        "default",
+        "edit"
+      ],
+      "title": "Caption Style",
+      "type": "string"
+    },
     "duration_sec": {
       "maximum": 15.0,
       "minimum": 10.0,
@@ -187,12 +196,29 @@
       "title": "Plan Id",
       "type": "string"
     },
+    "punchline_words": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Punchline Words"
+    },
     "scenes": {
       "items": {
         "$ref": "#/$defs/Scene"
       },
       "maxItems": 4,
-      "minItems": 2,
+      "minItems": 1,
       "title": "Scenes",
       "type": "array"
     },

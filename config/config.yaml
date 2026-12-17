@@ -48,6 +48,15 @@ paths:
 
 # Local AI image generation (DEC-037 / DEC-043 / BOT-021).
 assets:
+  ai_video:
+    endpoint: ${AI_VIDEO_ENDPOINT:kling/v4.5-preview/text-to-video}
+    resolution: ${AI_VIDEO_RESOLUTION:1080p}
+    aspect_ratio: ${AI_VIDEO_ASPECT_RATIO:9:16}
+    output_subdir: ${AI_VIDEO_OUTPUT_SUBDIR:ai_video}
+    allow_paid: ${AI_VIDEO_ALLOW_PAID:false}
+    max_cost_usd: ${AI_VIDEO_MAX_COST_USD:2.00}
+    timeout_sec: ${AI_VIDEO_TIMEOUT_SEC:600}
+    download_timeout_sec: ${AI_VIDEO_DOWNLOAD_TIMEOUT_SEC:120}
   mflux:
     model: ${MFLUX_MODEL:schnell}          # Override with dev on M5
     quantize: ${MFLUX_QUANTIZE:4}          # 4-bit for 16 GB; override with 8 on M5

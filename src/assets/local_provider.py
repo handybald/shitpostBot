@@ -29,7 +29,7 @@ from src.utils.executables import resolve_executable
 from src.utils.paths import asset_root as get_asset_root
 
 ALLOWED_IMAGE_EXTENSIONS: frozenset[str] = frozenset({".png", ".jpg", ".jpeg", ".webp"})
-ALLOWED_VIDEO_EXTENSIONS: frozenset[str] = frozenset({".mp4", ".mov", ".webm", ".mkv"})
+ALLOWED_VIDEO_EXTENSIONS: frozenset[str] = frozenset({".mp4", ".mov", ".m4v", ".webm", ".mkv"})
 
 _FLOAT_EPS: float = 1e-9
 _PNG_SIGNATURE: bytes = b"\x89PNG\r\n\x1a\n"
@@ -305,7 +305,7 @@ class LocalAssetProvider:
             f"allowed video extensions: [{allowed_videos}]"
         )
 
-    def _probe_video(self, path: Path, scene: Scene) -> tuple[int, int, float]:
+    def _probe_video(self, path: Path, scene: Scene, *, include_audio: bool = False):
         ffprobe_bin = resolve_executable("ffprobe", config=self._config)
         cmd = [
             ffprobe_bin,
@@ -412,6 +412,10 @@ class LocalAssetProvider:
                 f"(tolerance {self._duration_tolerance_sec:.4f}s)"
             )
 
+        if include_audio:
+            return vid_width, vid_height, duration_sec, any(
+                isinstance(s, dict) and s.get("codec_type") == "audio" for s in streams
+            )
         return vid_width, vid_height, duration_sec
 
     def acquire(

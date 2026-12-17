@@ -1330,3 +1330,47 @@ def test_cli_passes_regenerate_assets_to_run_render_local(
         main.main(["--render-local", "--plans", str(plan_file)])
     assert exc_false.value.code == 0
     assert captured[-1]["regenerate_assets"] is False
+
+
+def test_paid_video_cli_flag(local_env, monkeypatch):
+    with pytest.raises(SystemExit) as exc:
+        main.main(["--allow-paid-video"])
+    assert exc.value.code == 2
+    captured = []
+    monkeypatch.setattr(main, "get_config_instance", lambda: local_env["config"])
+    monkeypatch.setattr("src.rendering.local_runner.run_render_local", lambda **kw: captured.append(kw) or 0)
+    with pytest.raises(SystemExit) as exc:
+        main.main(["--render-local", "--plans", "single.json", "--allow-paid-video"])
+    assert exc.value.code == 0
+    assert captured[0]["allow_paid_video"] is True
+
+
+@pytest.mark.parametrize("source", ["local", "ai_video"])
+def test_single_shot_runner_without_music_and_cached_video(local_env, monkeypatch, source):
+    from unittest.mock import Mock
+    from src.assets import AiVideoProvider, LocalAssetProvider, AssetProviderRegistry
+    env = local_env
+    for track in env["music_dir"].iterdir(): track.unlink()
+    env["music_dir"].rmdir()
+    monkeypatch.setenv("FAL_KEY", "fake-test-key")
+    client = Mock()
+    client.subscribe.return_value = {"video": {"url": "https://example.invalid/clip.mp4"}}
+    provider = AiVideoProvider(env["assets_dir"], config=env["config"], fal_client=client,
+        downloader=lambda url, path: path.write_bytes(b"mock-video"))
+    monkeypatch.setattr(provider, "_probe_video", lambda *a: (1080, 1920, 10, True))
+    monkeypatch.setattr(LocalAssetProvider, "_probe_video", lambda *a, **k: (1080, 1920, 10))
+    (env["assets_dir"] / "single.mp4").write_bytes(b"mock-local-video")
+    registry = AssetProviderRegistry({"ai_video": provider, "local": LocalAssetProvider(env["assets_dir"])})
+    data = _make_plan_dict(asset_source=source)
+    data.update(duration_sec=10, caption_style="edit", punchline_words=["OPEN", "THROTTLE."])
+    data["scenes"] = [{**data["scenes"][0], "end_sec": 10, "duration_sec": 10,
+        "asset_path": "single.mp4" if source == "local" else None}]
+    path = _write_plan_file(env["plans_dir"] / "single.json", data)
+    calls = []
+    for attempt in range(2):
+        assert run_render_local(plan_paths=[path], config=env["config"], registry=registry,
+            allow_paid_video=attempt == 0, render_fn=_make_fake_renderer(recorded_plans=calls)) == 0
+        (env["out_dir"] / (data["plan_id"] + ".mp4")).unlink()
+    assert len(calls) == 2
+    assert all(plan.music_path is None and plan.caption_style == "edit" for plan in calls)
+    assert client.subscribe.call_count == (1 if source == "ai_video" else 0)

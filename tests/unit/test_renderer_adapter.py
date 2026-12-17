@@ -345,7 +345,7 @@ def test_happy_path_serialization_argv_mastering_and_promotion(
     assert pass1[-1] == "-"
     pass1_af = pass1[pass1.index("-af") + 1]
     assert "loudnorm=I=-14" in pass1_af
-    assert "TP=-1.0" in pass1_af
+    assert "TP=-1.5" in pass1_af
     assert "print_format=json" in pass1_af
 
     assert pass2[0] == str(render_env["fake_ffmpeg"])
@@ -356,7 +356,7 @@ def test_happy_path_serialization_argv_mastering_and_promotion(
     assert pass2[pass2.index("-movflags") + 1] == "+faststart"
     pass2_af = pass2[pass2.index("-af") + 1]
     assert "loudnorm=I=-14" in pass2_af
-    assert "TP=-1.0" in pass2_af
+    assert "TP=-1.5" in pass2_af
     assert "measured_I=-20.10" in pass2_af
     assert "measured_TP=-3.50" in pass2_af
     assert "measured_LRA=5.00" in pass2_af
@@ -918,3 +918,46 @@ def test_rendering_package_reexports():
     ):
         assert hasattr(rendering_pkg, name)
     assert rendering_pkg.validate_reel is validate_reel
+
+
+@pytest.mark.parametrize("source", ["local", "ai_video"])
+@pytest.mark.parametrize("has_audio", [True, False])
+def test_single_shot_audio_preflight_and_render(render_env, monkeypatch, source, has_audio):
+    env = render_env
+    (env["assets_dir"] / "single.mp4").write_bytes(b"mock-source")
+    plan = _make_valid_plan(music_path=None)
+    plan.update(duration_sec=10, caption_style="edit", punchline_words=["OPEN", "THROTTLE."])
+    plan["scenes"] = [{**plan["scenes"][0], "start_sec": 0, "end_sec": 10,
+        "duration_sec": 10, "asset_source": source, "asset_path": "single.mp4"}]
+    actual_run = subprocess.run
+    def run(argv, **kwargs):
+        if "-show_streams" in argv:
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"streams":
+                [{"codec_type": "video"}] + ([{"codec_type": "audio"}] if has_audio else [])}), "")
+        return actual_run(argv, **kwargs)
+    monkeypatch.setattr("src.rendering.renderer.subprocess.run", run)
+    actual_resolve = __import__("src.rendering.renderer", fromlist=["resolve_executable"]).resolve_executable
+    monkeypatch.setattr("src.rendering.renderer.resolve_executable",
+        lambda name, config=None: "ffprobe" if name == "ffprobe" else actual_resolve(name, config))
+    if not has_audio:
+        with pytest.raises(RenderError, match="no embedded audio.*DEC-130"):
+            render_plan(plan, config=env["config"], renderer_dir=env["renderer_dir"])
+        assert not _read_jsonl(env["node_log"])
+        return
+    result = render_plan(plan, config=env["config"], renderer_dir=env["renderer_dir"])
+    assert result.gate.passed
+    props = _read_jsonl(env["node_log"])[0]["props"]["plan"]
+    assert props["music_path"] is None and props["caption_style"] == "edit"
+    assert props["punchline_words"] == ["OPEN", "THROTTLE."]
+    assert env["gate_calls"][0][1] == 10
+    for call in _read_jsonl(env["ffmpeg_log"]):
+        assert "TP=-1.5" in call[call.index("-af") + 1]
+
+
+def test_single_shot_image_still_requires_music(render_env):
+    plan = _make_valid_plan(music_path=None)
+    plan["scenes"] = [{**plan["scenes"][0], "end_sec": 12, "duration_sec": 12}]
+    with pytest.raises(RenderError, match="DEC-042"):
+        render_plan(plan, config=render_env["config"], renderer_dir=render_env["renderer_dir"])
+    assert not _read_jsonl(render_env["node_log"])
+    assert not _read_jsonl(render_env["ffmpeg_log"])
