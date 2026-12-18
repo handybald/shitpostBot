@@ -915,6 +915,28 @@ def test_fresh_process_count_mode_blocks_forbidden_imports(
     """Count mode in a fresh process succeeds even when publishing/DB/scheduler imports are blocked."""
     repo_root = Path(__file__).resolve().parents[2]
     plan_payload = _make_plan_dict(plan_id="plan-fresh-count-001", seed=88)
+    # Gemini multi-scene responses use the BOT-036 line-derived image prompt format.
+    plan_payload["visual_anchor"] = {
+        "subject": "a lean man in a black overcoat",
+        "palette": "deep teal and sodium orange",
+        "lighting": "low-key night light",
+        "style": "photorealistic 35mm film photograph",
+    }
+    for scene, line, keywords, prompt in (
+        (
+            plan_payload["scenes"][0],
+            "First step alone.",
+            ["step", "alone"],
+            "The man takes his first step alone into an empty alley at midnight",
+        ),
+        (
+            plan_payload["scenes"][1],
+            "Second chance earned.",
+            ["chance", "earned"],
+            "The man catches his breath after a hard climb, a second chance finally earned",
+        ),
+    ):
+        scene.update(on_screen_text=line, line_keywords=keywords, visual_prompt=prompt)
 
     script = textwrap.dedent(
         f"""

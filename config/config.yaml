@@ -66,6 +66,9 @@ assets:
     output_subdir: ${MFLUX_OUTPUT_SUBDIR:mflux}
     model_path: ${MFLUX_MODEL_PATH:}       # Empty = mflux local cache
     timeout_sec: ${MFLUX_TIMEOUT_SEC:600}
+    forbid_text: ${MFLUX_FORBID_TEXT:true}  # No-text guard on mflux prompts (BOT-036)
+    # no_text_positive: "No text, no letters, no signs, no logos anywhere in the image."
+    # no_text_negative: "text, letters, words, signs, signage, logos, watermark, captions, typography, numbers"
 
 video:
   output_dir: "data/output"

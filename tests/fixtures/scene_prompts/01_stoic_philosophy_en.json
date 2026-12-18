@@ -1,0 +1,82 @@
+{
+  "theme": "stoic_philosophy",
+  "response": {
+    "plan_id": "eval-stoic-en",
+    "language": "en",
+    "duration_sec": 12.0,
+    "fps": 30,
+    "width": 1080,
+    "height": 1920,
+    "seed": 1101,
+    "scenes": [
+      {
+        "scene_id": "scene-1",
+        "start_sec": 0.0,
+        "end_sec": 4.0,
+        "duration_sec": 4.0,
+        "visual_prompt": "The man stands calmly on a wet stone pier as a violent storm rolls in over the sea, refusing to control it",
+        "line_keywords": [
+          "storm",
+          "control"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "push_in",
+        "transition": "fade",
+        "color_grade": "cinematic_dark",
+        "on_screen_text": "You can't control the storm."
+      },
+      {
+        "scene_id": "scene-2",
+        "start_sec": 4.0,
+        "end_sec": 8.0,
+        "duration_sec": 4.0,
+        "visual_prompt": "Close-up of the man's calm face and relaxed hands while rain lashes him, his only reaction a slow steady breath",
+        "line_keywords": [
+          "reaction",
+          "calm"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "pan_right",
+        "transition": "cut",
+        "color_grade": "cinematic_dark",
+        "on_screen_text": "Only your reaction to it."
+      },
+      {
+        "scene_id": "scene-3",
+        "start_sec": 8.0,
+        "end_sec": 12.0,
+        "duration_sec": 4.0,
+        "visual_prompt": "The man sits down calmly on the pier at a quiet fork in the path, having made his decision as the storm passes",
+        "line_keywords": [
+          "calm",
+          "decision"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "pull_out",
+        "transition": "flash",
+        "color_grade": "cinematic_dark",
+        "on_screen_text": "Calm is a decision."
+      }
+    ],
+    "caption_style": "default",
+    "punchline_words": null,
+    "hook": "The storm doesn't care. You decide.",
+    "caption": "Control what you can. #stoic",
+    "music_path": null,
+    "voiceover_text": null,
+    "voiceover_audio_path": null,
+    "accessibility_description": null,
+    "visual_anchor": {
+      "subject": "a bearded man in a dark wool coat",
+      "palette": "cold slate grey with ember orange accents",
+      "lighting": "low overcast light with a single warm rim light",
+      "style": "photorealistic 35mm film photograph, shallow depth of field"
+    }
+  }
+}

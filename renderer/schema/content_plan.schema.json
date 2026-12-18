@@ -115,6 +115,40 @@
       ],
       "title": "Scene",
       "type": "object"
+    },
+    "VisualAnchor": {
+      "additionalProperties": false,
+      "description": "Shared look carried into every scene prompt of one reel (BOT-036).",
+      "properties": {
+        "lighting": {
+          "minLength": 1,
+          "title": "Lighting",
+          "type": "string"
+        },
+        "palette": {
+          "minLength": 1,
+          "title": "Palette",
+          "type": "string"
+        },
+        "style": {
+          "minLength": 1,
+          "title": "Style",
+          "type": "string"
+        },
+        "subject": {
+          "minLength": 1,
+          "title": "Subject",
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject",
+        "palette",
+        "lighting",
+        "style"
+      ],
+      "title": "VisualAnchor",
+      "type": "object"
     }
   },
   "$id": "https://shitpost-bot.local/schemas/content_plan.schema.json",
@@ -226,6 +260,17 @@
       "minimum": 0,
       "title": "Seed",
       "type": "integer"
+    },
+    "visual_anchor": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VisualAnchor"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "voiceover_audio_path": {
       "anyOf": [

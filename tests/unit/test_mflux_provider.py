@@ -21,6 +21,10 @@ from src.assets import (
     MFluxModelWeightsError,
     create_default_registry,
 )
+from src.content_plan.image_prompts import (
+    DEFAULT_NO_TEXT_NEGATIVE,
+    DEFAULT_NO_TEXT_POSITIVE,
+)
 from src.utils.config_loader import CONFIG_PATH, Config, load_config
 from src.utils.executables import ExecutableNotFoundError
 from tests.unit.test_asset_providers import _make_plan, _make_scene, _write_png
@@ -89,12 +93,15 @@ def test_defaults_and_environment(monkeypatch, caplog, tmp_path):
         output_subdir="mflux",
         model_path="",
         timeout_sec=600,
+        forbid_text="true",
     )
     assert data["assets"]["mflux"] == expected
     assert not caplog.records
     p = MFluxImageProvider(tmp_path, config=Config({}))
     assert isinstance(p, AssetProvider) and p.name == "mflux"
     for key, value in expected.items():
+        if key == "forbid_text":
+            value = True
         assert getattr(p, "_" + key) == (None if key == "model_path" else value)
     for name, value in [("MODEL", "dev"), ("QUANTIZE", "8"), ("STEPS", "20")]:
         monkeypatch.setenv("MFLUX_" + name, value)
@@ -121,12 +128,16 @@ def test_exact_argv_and_deterministic_portable_sidecar(tmp_path, fake_bin, monke
         visual_prompt="  İstanbul yağmuru; $(echo nope)  ", asset_source="mflux"
     )
     result = p.acquire(scene, seed=42, plan_id="plan-one")
+    guarded_prompt = "İstanbul yağmuru; $(echo nope). " + DEFAULT_NO_TEXT_POSITIVE
+    guarded_negative = ", ".join(DEFAULT_NO_TEXT_NEGATIVE)
     assert calls[-1] == [
         str(binary),
         "--model",
         "schnell",
         "--prompt",
-        scene.visual_prompt.strip(),
+        guarded_prompt,
+        "--negative-prompt",
+        guarded_negative,
         "--quantize",
         "4",
         "--steps",
@@ -145,8 +156,8 @@ def test_exact_argv_and_deterministic_portable_sidecar(tmp_path, fake_bin, monke
     sidecar = Path(result.metadata["sidecar_path"])
     before = sidecar.read_bytes()
     assert json.loads(before) == dict(
-        prompt=scene.visual_prompt.strip(),
-        negative_prompt="",
+        prompt=guarded_prompt,
+        negative_prompt=guarded_negative,
         seed=42,
         model="schnell",
         quantize=4,
@@ -169,11 +180,12 @@ def test_exact_argv_and_deterministic_portable_sidecar(tmp_path, fake_bin, monke
     assert p.acquire(changed, seed=42, plan_id="plan-one").path != result.path
     negative = scene.model_copy(update={"negative_prompt": "  bulanık  "})
     result = p.acquire(negative)
-    assert calls[-1][5:7] == ["--negative-prompt", "bulanık"]
+    assert calls[-1][5:7] == ["--negative-prompt", "bulanık, " + guarded_negative]
     assert (
         json.loads(Path(result.metadata["sidecar_path"]).read_text())["negative_prompt"]
-        == "bulanık"
+        == "bulanık, " + guarded_negative
     )
+    assert result.metadata["prompt"].endswith(DEFAULT_NO_TEXT_POSITIVE)
 
 
 @pytest.mark.parametrize("quantize", [8, None, ""])
@@ -192,6 +204,7 @@ def test_overrides(tmp_path, fake_bin, quantize):
         height=160,
         output_subdir="custom",
         model_path=str(weights),
+        forbid_text=False,
     )
     result = p.acquire(_make_scene(), output_dir=p.asset_root / "custom", seed=9)
     expected = ["--model", "dev", "--prompt", _make_scene().visual_prompt]
@@ -786,3 +799,106 @@ def test_registry_regenerate_forwarding(tmp_path, fake_bin):
         plan.scenes[0], provider_name="custom", plan_id=plan.plan_id, regenerate=True
     )
     assert seen_kwargs[-1]["regenerate"] is True
+
+
+# ---------------------------------------------------------------------------
+# BOT-036: configurable no-text guard
+# ---------------------------------------------------------------------------
+
+
+def _scene(*, visual_prompt, negative_prompt):
+    return _make_scene(visual_prompt=visual_prompt, asset_source="mflux").model_copy(
+        update={"negative_prompt": negative_prompt}
+    )
+
+
+def test_no_text_guard_on_by_default_in_argv_and_sidecar(tmp_path, fake_bin):
+    binary = fake_bin()
+    p = provider(tmp_path, binary)
+    scene = _scene(visual_prompt="A man holds a lantern", negative_prompt="blurry, text")
+    result = p.acquire(scene, seed=1, plan_id="plan-guard")
+    argv = json.loads(binary.with_suffix(".argv").read_text())
+    prompt = argv[argv.index("--prompt") + 1]
+    negative = argv[argv.index("--negative-prompt") + 1]
+    assert prompt == "A man holds a lantern. " + DEFAULT_NO_TEXT_POSITIVE
+    terms = [term.strip() for term in negative.split(",")]
+    assert terms[:2] == ["blurry", "text"]
+    assert terms.count("text") == 1
+    assert set(DEFAULT_NO_TEXT_NEGATIVE) <= set(terms)
+    sidecar = json.loads(Path(result.metadata["sidecar_path"]).read_text())
+    assert (sidecar["prompt"], sidecar["negative_prompt"]) == (prompt, negative)
+    assert (result.metadata["prompt"], result.metadata["negative_prompt"]) == (prompt, negative)
+
+
+@pytest.mark.parametrize("value", [False, "false", "0", "no"])
+def test_forbid_text_false_leaves_prompts_unchanged(tmp_path, fake_bin, value):
+    binary = fake_bin()
+    p = MFluxImageProvider(
+        tmp_path / "assets",
+        config=Config(
+            {"tools": {"mflux_bin": str(binary)}, "assets": {"mflux": {"forbid_text": value}}}
+        ),
+    )
+    scene = _scene(visual_prompt="  A man holds a lantern  ", negative_prompt=" blurry ")
+    assert p.build_prompts(scene) == ("A man holds a lantern", "blurry")
+    p.acquire(scene, seed=1)
+    argv = json.loads(binary.with_suffix(".argv").read_text())
+    assert argv[argv.index("--prompt") + 1] == "A man holds a lantern"
+    assert argv[argv.index("--negative-prompt") + 1] == "blurry"
+
+
+@pytest.mark.parametrize(
+    "negative", ["text, glyphs", ["text", " glyphs ", ""], ("text", "glyphs")]
+)
+def test_custom_no_text_clause_and_terms_from_config(tmp_path, negative):
+    p = MFluxImageProvider(
+        tmp_path,
+        config=Config(
+            {
+                "assets": {
+                    "mflux": {
+                        "forbid_text": "true",
+                        "no_text_positive": "Pure image, zero writing.",
+                        "no_text_negative": negative,
+                    }
+                }
+            }
+        ),
+    )
+    scene = _scene(visual_prompt="A man on a pier.", negative_prompt="Text, blur")
+    assert p.build_prompts(scene) == (
+        "A man on a pier. Pure image, zero writing.",
+        "Text, blur, glyphs",
+    )
+
+
+def test_no_text_guard_is_idempotent(tmp_path):
+    p = MFluxImageProvider(tmp_path, config=Config({}))
+    scene = _scene(visual_prompt="A man on a pier", negative_prompt="")
+    prompt, negative = p.build_prompts(scene)
+    again = p.build_prompts(
+        scene.model_copy(update={"visual_prompt": prompt, "negative_prompt": negative})
+    )
+    assert again == (prompt, negative)
+    assert prompt.count(DEFAULT_NO_TEXT_POSITIVE) == 1
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("forbid_text", "maybe"),
+        ("forbid_text", 2),
+        ("forbid_text", None),
+        ("no_text_positive", "  "),
+        ("no_text_positive", 5),
+        ("no_text_negative", " , "),
+        ("no_text_negative", []),
+        ("no_text_negative", ["text", 3]),
+        ("no_text_negative", 7),
+    ],
+)
+def test_invalid_no_text_config(tmp_path, key, value):
+    with pytest.raises(AssetValidationError, match="assets.mflux." + key):
+        MFluxImageProvider(tmp_path, config=Config({"assets": {"mflux": {key: value}}}))
+    with pytest.raises(AssetValidationError, match="assets.mflux." + key):
+        MFluxImageProvider(tmp_path, config=Config({}), **{key: value})

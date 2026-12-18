@@ -34,6 +34,13 @@ from src.content_plan.models import (
     Transition,
     VIDEO_HEIGHT,
     VIDEO_WIDTH,
+    VisualAnchor,
+)
+from src.content_plan.image_prompts import (
+    MIN_VISUAL_PROMPT_WORDS,
+    compose_scene_prompt,
+    validate_distinct_prompts,
+    validate_scene_image_prompt,
 )
 from src.utils.logger import get_logger
 
@@ -79,6 +86,44 @@ def _validate_positive_int(value: Any, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{name} must be an integer >= 1 (got {value!r})")
     return value
+
+
+def _apply_line_derived_prompts(payload: dict[str, Any], language: str) -> None:
+    """Validate and compose multi-scene image prompts in place (BOT-036).
+
+    Pops planner-only ``line_keywords`` from every scene, checks that each
+    ``visual_prompt`` depicts its on-screen line without requesting text, and
+    appends the reel's shared ``visual_anchor`` clause to every scene prompt.
+    """
+    raw_anchor = payload.get("visual_anchor")
+    if raw_anchor is None:
+        raise ValueError(
+            "visual_anchor is required for multi-scene plans: "
+            '{"subject", "palette", "lighting", "style"}'
+        )
+    anchor = VisualAnchor.model_validate(raw_anchor)
+    scenes = payload.get("scenes")
+    if not isinstance(scenes, list) or not all(isinstance(item, dict) for item in scenes):
+        raise ValueError("scenes must be a list of scene objects")
+    keywords_by_scene: list[Any] = []
+    for index, scene in enumerate(scenes, start=1):
+        if "line_keywords" not in scene:
+            raise ValueError(
+                f"Scene #{index} is missing line_keywords (1-4 English words naming "
+                "the concrete concepts of its on_screen_text)"
+            )
+        keywords_by_scene.append(scene.pop("line_keywords"))
+    for index, (scene, keywords) in enumerate(zip(scenes, keywords_by_scene), start=1):
+        validate_scene_image_prompt(
+            visual_prompt=scene.get("visual_prompt"),
+            on_screen_text=scene.get("on_screen_text"),
+            line_keywords=keywords,
+            language=language,
+            scene_id=str(scene.get("scene_id") or f"#{index}"),
+        )
+    validate_distinct_prompts(scene["visual_prompt"] for scene in scenes)
+    for scene in scenes:
+        scene["visual_prompt"] = compose_scene_prompt(scene["visual_prompt"], anchor)
 
 
 def _extract_json_text(raw_text: str) -> str:
@@ -216,7 +261,8 @@ class GeminiContentGenerator:
             raise ValueError("single_shot requires exactly one scene")
         if single_shot:
             scene_count = 1
-        effective_caption_style = caption_style or ("edit" if single_shot or scene_count == 1 else "default")
+        multi_scene = not (single_shot or scene_count == 1)
+        effective_caption_style = caption_style or ("edit" if not multi_scene else "default")
         if language not in ALLOWED_LANGUAGES:
             raise ValueError(
                 f"Unsupported language {language!r}; expected one of {ALLOWED_LANGUAGES}"
@@ -327,6 +373,9 @@ class GeminiContentGenerator:
                         f"Expected a top-level JSON object for ContentPlan, got {type(payload).__name__}"
                     )
 
+                if multi_scene:
+                    _apply_line_derived_prompts(payload, language)
+
                 if resolved_asset_root is not None:
                     plan = ContentPlan.validate_with_asset_root(
                         payload, resolved_asset_root
@@ -344,7 +393,7 @@ class GeminiContentGenerator:
                         f"Expected {scene_count} scenes, got {len(plan.scenes)}"
                     )
 
-                if single_shot or scene_count == 1:
+                if not multi_scene:
                     if (len(plan.scenes) != 1 or plan.caption_style != "edit"
                             or not plan.punchline_words):
                         raise ValueError("Single-shot plans require one scene, edit captions and punchline_words")
@@ -409,6 +458,43 @@ class GeminiContentGenerator:
             "and specific storytelling without recycled clichés.",
         )
 
+    @staticmethod
+    def _line_derived_visual_direction(language: Language) -> str:
+        """VISUAL DIRECTION block for multi-scene plans (BOT-036)."""
+        translate = (
+            " Write line_keywords and visual_prompt in English even though "
+            "on_screen_text is Turkish (translate the concepts)."
+            if language == "tr"
+            else ""
+        )
+        return (
+            "VISUAL DIRECTION (each image must illustrate exactly what its scene says):\n"
+            '- Define ONE top-level "visual_anchor" reused by every scene: "subject" = one '
+            "recurring concrete protagonist or object tied to the topic (e.g. \"a young man "
+            "in a grey hoodie\"), \"palette\", \"lighting\" and \"style\" (e.g. "
+            "\"photorealistic 35mm film photo\").\n"
+            '- Every scene MUST have a non-null "on_screen_text" line.\n'
+            '- Every scene MUST have "line_keywords": 1-4 lowercase English nouns/verbs '
+            "naming the concrete concepts of that scene's on_screen_text." + translate + "\n"
+            '- Every scene\'s "visual_prompt" MUST be an English, literal, concrete depiction '
+            "of that scene's on_screen_text and the reel topic, featuring the anchor subject, "
+            f"at least {MIN_VISUAL_PROMPT_WORDS} words, containing at least one of its "
+            "line_keywords as a whole word. Do not repeat the anchor details; they are appended "
+            "automatically.\n"
+            "- NEVER describe signs, posters, screens, books, neon signs, billboards, writing, "
+            "letters, logos or any readable text in a visual_prompt.\n"
+            "- No generic filler visuals (empty foggy rooftops, statues or marble busts, neon "
+            "streets) unless the line is literally about them.\n"
+            '- Use the same "color_grade" for all scenes.\n'
+            '- Write an explicit "negative_prompt" for every scene excluding watermarks, '
+            "embedded text, logos, distortion, and low-quality artifacts.\n"
+            "- Do NOT output keyword search queries or unrelated clichés.\n"
+            'Example: on_screen_text "You can\'t control the storm." -> line_keywords '
+            '["control", "storm"] -> visual_prompt "The man stands calmly on a wet pier as a '
+            'violent storm rolls in over the sea, hands relaxed, refusing to control what he '
+            'cannot"\n'
+        )
+
     def _build_content_plan_prompt(
         self,
         *,
@@ -449,6 +535,43 @@ class GeminiContentGenerator:
             else f"between 2 and {MAX_SCENES} ordered scenes"
         )
 
+        multi_scene = not (single_shot or scene_count == 1)
+        if multi_scene:
+            visual_direction = self._line_derived_visual_direction(language)
+            anchor_key = (
+                '- "visual_anchor": object with exactly the keys "subject", "palette", '
+                '"lighting", "style" (non-blank English strings; the same look for every scene)\n'
+            )
+            visual_prompt_key = (
+                '- "visual_prompt": English, literal, concrete depiction of this scene\'s '
+                f"on_screen_text featuring the visual_anchor subject; at least "
+                f"{MIN_VISUAL_PROMPT_WORDS} words and containing at least one of its "
+                "line_keywords; no readable text or text-bearing objects\n"
+                '- "line_keywords": array of 1-4 lowercase English words naming the concrete '
+                "concepts of this scene's on_screen_text"
+            )
+            on_screen_text_key = (
+                f'- "on_screen_text": REQUIRED non-null concise overlay line in "{language}"'
+            )
+        else:
+            visual_direction = (
+                "VISUAL DIRECTION:\n"
+                "- Write concrete, atmospheric, vertical 9:16 photographic or cinematic "
+                "descriptions in each scene's \"visual_prompt\" that directly fit the theme "
+                "and narrative arc (varied composition, lighting, architecture, textures, "
+                "mood, or abstract visuals).\n"
+                "- Write an explicit \"negative_prompt\" for every scene excluding watermarks, "
+                "embedded text, logos, distortion, and low-quality artifacts.\n"
+                "- Do NOT output keyword search queries or unrelated clichés.\n"
+            )
+            anchor_key = ""
+            visual_prompt_key = (
+                '- "visual_prompt": non-empty string describing the 9:16 visual frame'
+            )
+            on_screen_text_key = (
+                f'- "on_screen_text": optional concise overlay text string in "{language}" or null'
+            )
+
         prompt = f"""You are a creative director producing a structured JSON ContentPlan for a vertical short-form reel ({VIDEO_WIDTH}x{VIDEO_HEIGHT}, {FRAME_RATE} fps).
 
 Theme: {theme}
@@ -458,11 +581,7 @@ Style: {style}
 BILINGUAL COPY REQUIREMENTS:
 {language_rules}
 
-VISUAL DIRECTION:
-- Write concrete, atmospheric, vertical 9:16 photographic or cinematic descriptions in each scene's "visual_prompt" that directly fit the theme and narrative arc (varied composition, lighting, architecture, textures, mood, or abstract visuals).
-- Write an explicit "negative_prompt" for every scene excluding watermarks, embedded text, logos, distortion, and low-quality artifacts.
-- Do NOT output keyword search queries or unrelated clichés.
-
+{visual_direction}
 STRICT JSON SCHEMA CONTRACT (output ONLY a single valid JSON object with NO extra keys and NO surrounding commentary):
 Top-level keys (exact set — no additional properties permitted):
 - "plan_id": string (use "{plan_id}")
@@ -481,20 +600,20 @@ Top-level keys (exact set — no additional properties permitted):
 - "voiceover_text": optional string or null
 - "voiceover_audio_path": null
 - "accessibility_description": optional string or null
-
+{anchor_key}
 Each item in "scenes" MUST contain ONLY these keys (no additional properties permitted):
 - "scene_id": unique non-empty string (e.g. "scene-1", "scene-2", ...)
 - "start_sec": number >= 0.0 (first scene MUST start at 0.0)
 - "end_sec": number > start_sec (contiguous with next scene; final scene end_sec MUST equal top-level "duration_sec")
 - "duration_sec": number > 0.0 equal to (end_sec - start_sec); sum of all scene duration_sec MUST equal top-level "duration_sec"
-- "visual_prompt": non-empty string describing the 9:16 visual frame
+{visual_prompt_key}
 - "negative_prompt": string listing artifacts/unwanted elements to avoid
 - "asset_source": one of {json.dumps(list(ALLOWED_ASSET_SOURCES))} (use "{default_asset_source}")
 - "asset_path": null
 - "motion_preset": one of {json.dumps(list(ALLOWED_MOTION_PRESETS))}
 - "transition": one of {json.dumps(list(ALLOWED_TRANSITIONS))}
 - "color_grade": one of {json.dumps(list(ALLOWED_COLOR_GRADES))}
-- "on_screen_text": optional concise overlay text string in "{language}" or null
+{on_screen_text_key}
 
 TIMELINE INVARIANTS:
 - Scenes must be strictly ordered, non-overlapping, and gapless from 0.0 to duration_sec.
@@ -502,7 +621,7 @@ TIMELINE INVARIANTS:
 - Every media path field ("asset_path", "music_path", "voiceover_audio_path") MUST be null.
 """
 
-        if single_shot or scene_count == 1:
+        if not multi_scene:
             prompt += (
                 '\nSINGLE-SHOT DIRECTION: Exactly one continuous shot, no cuts, no montage, '
                 'no scene changes. Describe an explicit camera move (e.g. slow dolly-in). '

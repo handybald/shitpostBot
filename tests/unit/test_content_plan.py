@@ -887,3 +887,48 @@ def test_single_shot_edit_contract(tmp_path):
             ContentPlan.validate_with_asset_root({**data, "punchline_words": invalid}, tmp_path)
     with pytest.raises(ValidationError):
         ContentPlan.validate_with_asset_root({**data, "caption_style": "other"}, tmp_path)
+
+
+# ---------------------------------------------------------------------------
+# BOT-036: optional visual_anchor
+# ---------------------------------------------------------------------------
+
+_ANCHOR = {
+    "subject": "a lean man in a charcoal hoodie",
+    "palette": "muted slate blue and warm amber",
+    "lighting": "soft low-angle dawn light",
+    "style": "photorealistic 35mm film photograph",
+}
+
+
+def test_plan_validates_with_and_without_visual_anchor() -> None:
+    without = ContentPlan.model_validate(_make_plan())
+    assert without.visual_anchor is None
+    plan = ContentPlan.model_validate({**_make_plan(), "visual_anchor": dict(_ANCHOR)})
+    assert plan.visual_anchor is not None
+    assert plan.visual_anchor.model_dump() == _ANCHOR
+    assert ContentPlan.model_validate_json(plan.model_dump_json()) == plan
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"mood": "calm"},
+        {"subject": "   "},
+        {"palette": ""},
+        {"lighting": " \t"},
+        {"subject": "statue"},
+        {"subject": "a cinematic moody statue"},
+        {"style": "neon sign typography poster"},
+    ],
+)
+def test_invalid_visual_anchor_rejected(mutation: dict[str, str]) -> None:
+    with pytest.raises(ValidationError):
+        ContentPlan.model_validate({**_make_plan(), "visual_anchor": {**_ANCHOR, **mutation}})
+
+
+@pytest.mark.parametrize("missing", ["subject", "palette", "lighting", "style"])
+def test_visual_anchor_requires_all_fields(missing: str) -> None:
+    anchor = {key: value for key, value in _ANCHOR.items() if key != missing}
+    with pytest.raises(ValidationError):
+        ContentPlan.model_validate({**_make_plan(), "visual_anchor": anchor})
