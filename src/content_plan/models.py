@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 
+from src.content_plan.image_prompts import find_text_terms, is_generic_phrase
 from src.utils.paths import asset_root as get_default_asset_root
 
 FRAME_RATE: Literal[30] = 30
@@ -159,6 +160,32 @@ class Scene(BaseModel):
         return self
 
 
+class VisualAnchor(BaseModel):
+    """Shared look carried into every scene prompt of one reel (BOT-036)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    subject: str = Field(..., min_length=1)
+    palette: str = Field(..., min_length=1)
+    lighting: str = Field(..., min_length=1)
+    style: str = Field(..., min_length=1)
+
+    @field_validator("subject", "palette", "lighting", "style")
+    @classmethod
+    def _validate_field(cls, value: str, info: ValidationInfo) -> str:
+        name = f"visual_anchor.{info.field_name}"
+        value = _reject_blank(value, name).strip()
+        text_terms = find_text_terms(value)
+        if text_terms:
+            raise ValueError(f"{name} must not request readable text (found {text_terms!r})")
+        if info.field_name == "subject":
+            if len(value.split()) < 2:
+                raise ValueError(f"{name} must describe a concrete subject in at least 2 words")
+            if is_generic_phrase(value):
+                raise ValueError(f"{name} {value!r} is generic; name a concrete recurring subject")
+        return value
+
+
 class ContentPlan(BaseModel):
     """Shared typed contract between Python planning/asset generation and Remotion."""
 
@@ -180,6 +207,7 @@ class ContentPlan(BaseModel):
     voiceover_text: Optional[str] = Field(default=None)
     voiceover_audio_path: Optional[str] = Field(default=None)
     accessibility_description: Optional[str] = Field(default=None)
+    visual_anchor: Optional[VisualAnchor] = Field(default=None)
 
     @field_validator("punchline_words")
     @classmethod

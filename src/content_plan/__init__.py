@@ -20,6 +20,7 @@ from src.content_plan.models import (
     Transition,
     VIDEO_HEIGHT,
     VIDEO_WIDTH,
+    VisualAnchor,
     validate_path_within_asset_root,
 )
 from src.content_plan.schema import (
@@ -52,6 +53,7 @@ __all__ = [
     "Transition",
     "VIDEO_HEIGHT",
     "VIDEO_WIDTH",
+    "VisualAnchor",
     "build_content_plan_schema",
     "export_content_plan_schema",
     "render_content_plan_schema_json",

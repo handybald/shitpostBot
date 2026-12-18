@@ -14,6 +14,11 @@ from typing import Optional
 
 from src.assets.local_provider import _read_png_dimensions
 from src.assets.protocol import AssetError, AssetValidationError, ResolvedAsset
+from src.content_plan.image_prompts import (
+    DEFAULT_NO_TEXT_NEGATIVE,
+    DEFAULT_NO_TEXT_POSITIVE,
+    apply_no_text_guard,
+)
 from src.content_plan.models import (
     Scene,
     VIDEO_HEIGHT,
@@ -51,6 +56,41 @@ def _positive_int(value: object, key: str, *, coerce: bool = True) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise AssetValidationError(f"assets.mflux.{key} must be a positive integer")
     return value
+
+
+def _boolean(value: object, key: str) -> bool:
+    # Same parsing as ``ai_video_provider._boolean`` (copied, not imported from the paid module).
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        if value.lower() in ("true", "1", "yes"):
+            return True
+        if value.lower() in ("false", "0", "no"):
+            return False
+    raise AssetValidationError(f"assets.mflux.{key} must be a boolean")
+
+
+def _non_blank(value: object, key: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise AssetValidationError(f"assets.mflux.{key} must be a non-blank string")
+    return value.strip()
+
+
+def _term_list(value: object, key: str) -> tuple[str, ...]:
+    if isinstance(value, str):
+        items: list[object] = value.split(",")
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        raise AssetValidationError(
+            f"assets.mflux.{key} must be a list of strings or a comma-separated string"
+        )
+    if any(not isinstance(item, str) for item in items):
+        raise AssetValidationError(f"assets.mflux.{key} must contain only strings")
+    terms = tuple(item.strip() for item in items if item.strip())  # type: ignore[union-attr]
+    if not terms:
+        raise AssetValidationError(f"assets.mflux.{key} must name at least one term")
+    return terms
 
 
 def _portrait(width: int, height: int) -> None:
@@ -110,6 +150,9 @@ class MFluxImageProvider:
         output_subdir: object = _UNSET,
         model_path: object = _UNSET,
         timeout_sec: object = _UNSET,
+        forbid_text: object = _UNSET,
+        no_text_positive: object = _UNSET,
+        no_text_negative: object = _UNSET,
     ) -> None:
         self._config = config if config is not None else get_config_instance()
         root = (
@@ -167,11 +210,37 @@ class MFluxImageProvider:
             raise AssetValidationError(
                 "assets.mflux.timeout_sec must be positive and finite"
             ) from exc
+        self._forbid_text = _boolean(
+            setting("forbid_text", forbid_text, True), "forbid_text"
+        )
+        self._no_text_positive = _non_blank(
+            setting("no_text_positive", no_text_positive, DEFAULT_NO_TEXT_POSITIVE),
+            "no_text_positive",
+        )
+        self._no_text_negative = _term_list(
+            setting("no_text_negative", no_text_negative, DEFAULT_NO_TEXT_NEGATIVE),
+            "no_text_negative",
+        )
 
     @property
     def asset_root(self) -> Path:
         """Resolved root containing all generated assets."""
         return self._asset_root
+
+    def build_prompts(self, scene: Scene) -> tuple[str, str]:
+        """Final (prompt, negative_prompt) sent to mflux, with the no-text guard if enabled."""
+        prompt = scene.visual_prompt.strip()
+        if not prompt:
+            raise AssetValidationError("visual_prompt must not be blank")
+        negative_prompt = (scene.negative_prompt or "").strip()
+        if not self._forbid_text:
+            return prompt, negative_prompt
+        return apply_no_text_guard(
+            prompt,
+            negative_prompt,
+            positive=self._no_text_positive,
+            negative_terms=self._no_text_negative,
+        )
 
     def _contained(
         self,
@@ -286,10 +355,7 @@ class MFluxImageProvider:
         """Reuse a valid content-hashed PNG or invoke mflux and publish deterministic metadata."""
         if not isinstance(regenerate, bool):
             raise AssetValidationError("regenerate must be a boolean")
-        prompt = scene.visual_prompt.strip()
-        if not prompt:
-            raise AssetValidationError("visual_prompt must not be blank")
-        negative_prompt = (scene.negative_prompt or "").strip()
+        prompt, negative_prompt = self.build_prompts(scene)
         if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
             raise AssetValidationError("seed must be a non-negative integer")
         width = _positive_int(

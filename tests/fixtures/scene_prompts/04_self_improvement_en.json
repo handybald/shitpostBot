@@ -1,0 +1,101 @@
+{
+  "theme": "self_improvement",
+  "response": {
+    "plan_id": "eval-self-en",
+    "language": "en",
+    "duration_sec": 14.0,
+    "fps": 30,
+    "width": 1080,
+    "height": 1920,
+    "seed": 4404,
+    "scenes": [
+      {
+        "scene_id": "scene-1",
+        "start_sec": 0.0,
+        "end_sec": 3.5,
+        "duration_sec": 3.5,
+        "visual_prompt": "The runner grimaces and hates every step on a cold empty track on day one, breath steaming",
+        "line_keywords": [
+          "day",
+          "hate"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "push_in",
+        "transition": "fade",
+        "color_grade": "high_contrast",
+        "on_screen_text": "Day one: you hate it."
+      },
+      {
+        "scene_id": "scene-2",
+        "start_sec": 3.5,
+        "end_sec": 7.0,
+        "duration_sec": 3.5,
+        "visual_prompt": "The runner laces his shoes by the door in the same calm morning routine on day thirty",
+        "line_keywords": [
+          "routine",
+          "day"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "pan_right",
+        "transition": "cut",
+        "color_grade": "high_contrast",
+        "on_screen_text": "Day thirty: it's routine."
+      },
+      {
+        "scene_id": "scene-3",
+        "start_sec": 7.0,
+        "end_sec": 10.5,
+        "duration_sec": 3.5,
+        "visual_prompt": "The runner glides easily past the finish of a long road at dawn on day ninety, the sport now his identity",
+        "line_keywords": [
+          "identity",
+          "runner",
+          "day"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "pull_out",
+        "transition": "flash",
+        "color_grade": "high_contrast",
+        "on_screen_text": "Day ninety: it's who you are."
+      },
+      {
+        "scene_id": "scene-4",
+        "start_sec": 10.5,
+        "end_sec": 14.0,
+        "duration_sec": 3.5,
+        "visual_prompt": "The runner crouches at a chalk start line on wet asphalt, not ready but starting anyway",
+        "line_keywords": [
+          "start",
+          "ready"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "parallax",
+        "transition": "cut",
+        "color_grade": "high_contrast",
+        "on_screen_text": "Start before you're ready."
+      }
+    ],
+    "caption_style": "default",
+    "punchline_words": null,
+    "hook": "Habits become identity.",
+    "caption": "Day one or one day. #discipline",
+    "music_path": null,
+    "voiceover_text": null,
+    "voiceover_audio_path": null,
+    "accessibility_description": null,
+    "visual_anchor": {
+      "subject": "a runner in a faded red tracksuit",
+      "palette": "cool blue shadows with warm sunrise orange",
+      "lighting": "golden hour backlight",
+      "style": "photorealistic sports photograph"
+    }
+  }
+}

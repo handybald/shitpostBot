@@ -1,0 +1,83 @@
+{
+  "theme": "monk_mode",
+  "response": {
+    "plan_id": "eval-monk-tr",
+    "language": "tr",
+    "duration_sec": 12.0,
+    "fps": 30,
+    "width": 1080,
+    "height": 1920,
+    "seed": 2202,
+    "scenes": [
+      {
+        "scene_id": "scene-1",
+        "start_sec": 0.0,
+        "end_sec": 4.0,
+        "duration_sec": 4.0,
+        "visual_prompt": "The man switches off his phone and places it face down in a drawer, the dark phone out of reach",
+        "line_keywords": [
+          "phone",
+          "switch"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "push_in",
+        "transition": "fade",
+        "color_grade": "warm_film",
+        "on_screen_text": "Telefonu kapat."
+      },
+      {
+        "scene_id": "scene-2",
+        "start_sec": 4.0,
+        "end_sec": 8.0,
+        "duration_sec": 4.0,
+        "visual_prompt": "The man turns the key to lock the wooden door of his small room, shutting the hallway out",
+        "line_keywords": [
+          "door",
+          "lock"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "pan_right",
+        "transition": "cut",
+        "color_grade": "warm_film",
+        "on_screen_text": "Kapıyı kilitle."
+      },
+      {
+        "scene_id": "scene-3",
+        "start_sec": 8.0,
+        "end_sec": 12.0,
+        "duration_sec": 4.0,
+        "visual_prompt": "The man works alone at a bare desk deep into the night, surrounded by ninety days of finished work toward his goal",
+        "line_keywords": [
+          "goal",
+          "alone",
+          "days"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "pull_out",
+        "transition": "flash",
+        "color_grade": "warm_film",
+        "on_screen_text": "Doksan gün sadece sen ve hedefin."
+      }
+    ],
+    "caption_style": "default",
+    "punchline_words": null,
+    "hook": "90 gün kaybol, başka biri olarak dön.",
+    "caption": "Sessizlik en iyi yatırımdır.",
+    "music_path": null,
+    "voiceover_text": null,
+    "voiceover_audio_path": null,
+    "accessibility_description": null,
+    "visual_anchor": {
+      "subject": "a young man in a plain grey hoodie",
+      "palette": "warm beige and deep brown",
+      "lighting": "single desk lamp in a dark room",
+      "style": "photorealistic documentary photograph"
+    }
+  }
+}

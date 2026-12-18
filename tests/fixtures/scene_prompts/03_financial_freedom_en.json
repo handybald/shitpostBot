@@ -1,0 +1,85 @@
+{
+  "theme": "financial_freedom",
+  "response": {
+    "plan_id": "eval-money-en",
+    "language": "en",
+    "duration_sec": 12.0,
+    "fps": 30,
+    "width": 1080,
+    "height": 1920,
+    "seed": 3303,
+    "scenes": [
+      {
+        "scene_id": "scene-1",
+        "start_sec": 0.0,
+        "end_sec": 4.0,
+        "duration_sec": 4.0,
+        "visual_prompt": "The woman drops a single coin into a glass jar instead of spending it at a busy café counter",
+        "line_keywords": [
+          "coin",
+          "spending",
+          "skip"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "push_in",
+        "transition": "fade",
+        "color_grade": "neutral",
+        "on_screen_text": "Every coin you skip spending"
+      },
+      {
+        "scene_id": "scene-2",
+        "start_sec": 4.0,
+        "end_sec": 8.0,
+        "duration_sec": 4.0,
+        "visual_prompt": "The woman plants a small seed in a clay pot on her windowsill, a young sprout already growing beside it",
+        "line_keywords": [
+          "seed",
+          "grows",
+          "plants"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "pan_right",
+        "transition": "cut",
+        "color_grade": "neutral",
+        "on_screen_text": "plants a seed that grows."
+      },
+      {
+        "scene_id": "scene-3",
+        "start_sec": 8.0,
+        "end_sec": 12.0,
+        "duration_sec": 4.0,
+        "visual_prompt": "The woman sits patiently on a quiet balcony at sunrise, a full jar of money beside her, feeling free",
+        "line_keywords": [
+          "freedom",
+          "patient",
+          "money"
+        ],
+        "negative_prompt": "watermark, embedded text, logos, distortion, extra fingers, low quality",
+        "asset_source": "mflux",
+        "asset_path": null,
+        "motion_preset": "pull_out",
+        "transition": "flash",
+        "color_grade": "neutral",
+        "on_screen_text": "Freedom is patient money."
+      }
+    ],
+    "caption_style": "default",
+    "punchline_words": null,
+    "hook": "Rich people don't rush.",
+    "caption": "Small savings, big freedom.",
+    "music_path": null,
+    "voiceover_text": null,
+    "voiceover_audio_path": null,
+    "accessibility_description": null,
+    "visual_anchor": {
+      "subject": "a woman in a navy blazer",
+      "palette": "deep green and muted gold",
+      "lighting": "soft morning window light",
+      "style": "photorealistic editorial photograph"
+    }
+  }
+}
