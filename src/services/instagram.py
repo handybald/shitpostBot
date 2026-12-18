@@ -259,6 +259,14 @@ class InstagramService:
         )
         self.api_version = api_version
         self.graph_base_url = (graph_base_url or DEFAULT_GRAPH_BASE_URL).strip().rstrip("/")
+        # Instagram Login user tokens ("IG…") are only accepted by graph.instagram.com;
+        # graph.facebook.com rejects them ("Cannot parse access token"). Pick the
+        # matching host automatically so no extra INSTAGRAM_GRAPH_BASE_URL is needed.
+        if (
+            self.access_token.startswith("IG")
+            and urlparse(self.graph_base_url).hostname == urlparse(FACEBOOK_GRAPH_BASE_URL).hostname
+        ):
+            self.graph_base_url = INSTAGRAM_LOGIN_GRAPH_BASE_URL
         self.base_url = f"{self.graph_base_url}/{api_version}"
 
     @classmethod

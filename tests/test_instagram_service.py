@@ -783,3 +783,23 @@ class TestGetVideoDuration:
         of_idx = captured["cmd"].index("-of")
         assert captured["cmd"][of_idx + 1] == "default=noprint_wrappers=1:nokey=1"
         assert ":nokey=1:nokey=1" not in " ".join(captured["cmd"])
+
+
+class TestInstagramLoginHostAutodetect:
+    def test_ig_token_on_facebook_host_switches_to_instagram_host(self):
+        svc = InstagramService(user_id="1", access_token="IGAAexampletoken", graph_base_url="https://graph.facebook.com")
+        assert svc.graph_base_url == "https://graph.instagram.com"
+        assert svc.is_instagram_login
+
+    def test_ig_token_with_default_host_switches(self):
+        svc = InstagramService(user_id="1", access_token="IGAAexampletoken")
+        assert svc.graph_base_url == "https://graph.instagram.com"
+
+    def test_facebook_token_keeps_facebook_host(self):
+        svc = InstagramService(user_id="1", access_token="EAAexampletoken")
+        assert svc.graph_base_url == "https://graph.facebook.com"
+        assert not svc.is_instagram_login
+
+    def test_ig_token_keeps_custom_host(self):
+        svc = InstagramService(user_id="1", access_token="IGAAexampletoken", graph_base_url="https://custom.graph.example.com")
+        assert svc.graph_base_url == "https://custom.graph.example.com"
